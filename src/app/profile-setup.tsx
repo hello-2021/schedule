@@ -333,7 +333,7 @@ export default function ProfileSetupScreen() {
                 pressed && { opacity: 0.7 },
               ]}
             >
-              <Text style={styles.ghostBtnText}>上一页</Text>
+              <Text style={styles.ghostBtnText}>上一步</Text>
             </Pressable>
             <Pressable
               style={({ pressed }) => [

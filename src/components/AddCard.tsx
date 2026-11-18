@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
-  KeyboardAvoidingView,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -46,6 +46,8 @@ interface Props {
 export default function AddCard({ visible, onClose, onSave, onPickImage, onChat }: Props) {
   const insets = useSafeAreaInsets();
   const slide = useRef(new Animated.Value(0)).current;
+  /** 键盘顶起来的高度（负值向上），自己动画，不用 KeyboardAvoidingView */
+  const kb = useRef(new Animated.Value(0)).current;
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(dayjs().format('YYYY-MM-DD'));
   const [start, setStart] = useState('09:00');
@@ -63,8 +65,41 @@ export default function AddCard({ visible, onClose, onSave, onPickImage, onChat 
       }).start();
     } else {
       slide.setValue(0);
+      // 关掉时把键盘位移一起清掉，下次打开不会从半空掉下来
+      kb.setValue(0);
     }
-  }, [visible, slide]);
+  }, [visible, slide, kb]);
+
+  /**
+   * 自己跟键盘走。
+   *
+   * KeyboardAvoidingView 在这个 Modal 里会「先跳一下再补间」，收起时又会直接弹回底部，
+   * 看起来像闪了一下。这里直接拿系统的起止高度和时长做补间，起落都是连续的。
+   * Android 交给系统 adjustResize，不重复顶一次。
+   */
+  useEffect(() => {
+    if (!visible || Platform.OS !== 'ios') return;
+    const show = Keyboard.addListener('keyboardWillShow', (e) => {
+      Animated.timing(kb, {
+        toValue: -(e.endCoordinates.height - insets.bottom + 8),
+        duration: Math.max(180, e.duration || 250),
+        easing: Easing.bezier(0.22, 1, 0.36, 1),
+        useNativeDriver: true,
+      }).start();
+    });
+    const hide = Keyboard.addListener('keyboardWillHide', (e) => {
+      Animated.timing(kb, {
+        toValue: 0,
+        duration: Math.max(160, e.duration || 220),
+        easing: Easing.bezier(0.4, 0, 0.2, 1),
+        useNativeDriver: true,
+      }).start();
+    });
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, [visible, kb, insets.bottom]);
 
   const translateY = slide.interpolate({ inputRange: [0, 1], outputRange: [28, 0] });
   const opacity = slide;
@@ -90,18 +125,14 @@ export default function AddCard({ visible, onClose, onSave, onPickImage, onChat 
     <Modal transparent animationType="none" visible={visible} onRequestClose={onClose}>
       <View style={styles.fill}>
         <Pressable style={styles.scrim} onPress={onClose} />
-        {/* 键盘弹起时整张卡片上移，不会被输入法压住 */}
-        <KeyboardAvoidingView
-          style={styles.kav}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          pointerEvents="box-none"
-        >
+        {/* 键盘弹起时整张卡片跟着走，位移和系统键盘的起落时长对齐 */}
+        <View style={styles.kav} pointerEvents="box-none">
           <Animated.View
             style={[
               styles.wrap,
               {
                 marginBottom: insets.bottom + 10,
-                transform: [{ translateY }],
+                transform: [{ translateY: Animated.add(translateY, kb) }],
                 opacity,
               },
             ]}
@@ -213,7 +244,7 @@ export default function AddCard({ visible, onClose, onSave, onPickImage, onChat 
           </Pressable>
         </View>
           </Animated.View>
-        </KeyboardAvoidingView>
+        </View>
       </View>
     </Modal>
   );
