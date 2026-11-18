@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import dayjs from 'dayjs';
+import { useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -9,25 +10,32 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { createProvider } from '../lib/ai/provider';
+import { weekNumber } from '../lib/date';
 import { useSafeBack } from '../lib/navigation';
 import { useRouter } from 'expo-router';
 import { deriveCapability, useAppStore } from '../store/events';
 import { colors, radius, spacing, typography } from '../theme/tokens';
 
-/** key 只显示头尾，中间打码，方便确认「存进去的到底是哪一把」 */
+/**
+ * 已保存的 key 只露开头，其余打码。
+ *
+ * 界面上永远不出现完整 key：保存后输入框立刻清空，
+ * 别人拿你手机翻一眼也看不到明文。
+ */
 function maskKey(k?: string): string {
   if (!k) return '未配置';
   const s = k.trim();
-  if (s.length <= 10) return `${s.slice(0, 3)}***`;
-  return `${s.slice(0, 6)}…${s.slice(-4)}`;
+  if (s.length <= 8) return `${s.slice(0, 3)}••••`;
+  return `${s.slice(0, 8)}${'•'.repeat(Math.min(12, Math.max(4, s.length - 8)))}`;
 }
 
 export default function SettingsScreen() {
   const router = useRouter();
   const goBack = useSafeBack();
+  const insets = useSafeAreaInsets();
   const aiConfig = useAppStore((s) => s.aiConfig);
   const profile = useAppStore((s) => s.profile);
   const settings = useAppStore((s) => s.settings);
@@ -36,41 +44,43 @@ export default function SettingsScreen() {
   const patchSettings = useAppStore((s) => s.patchSettings);
 
   const cap = useMemo(() => deriveCapability(aiConfig), [aiConfig]);
+
+  /**
+   * key 的编辑态：默认不打开。
+   * 打开时输入框是空的 —— 已保存的 key 不回填，
+   * 这样「换一把」和「改一改」在语义上就分开了。
+   */
+  const [editingKey, setEditingKey] = useState(false);
   const [keyInput, setKeyInput] = useState('');
   const [saved, setSaved] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testMsg, setTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  /**
-   * 页面挂载时 store 可能还没 hydrate 完，直接 useState(aiConfig.apiKey) 会拿到空值，
-   * 导致输入框空着、用户以为没保存。所以等 hydrate 之后补一次，只补一次。
-   */
-  const inited = useRef(false);
-  useEffect(() => {
-    if (inited.current) return;
-    if (aiConfig.apiKey) {
-      setKeyInput(aiConfig.apiKey);
-      inited.current = true;
-    }
-  }, [aiConfig.apiKey]);
+  /** 开学日期：只读展示 + 点「修改」才可写 */
+  const [editingStart, setEditingStart] = useState(false);
+  const [startDraft, setStartDraft] = useState(settings.semesterStart);
+  const [startErr, setStartErr] = useState('');
+
+  const currentWeek = weekNumber(settings.semesterStart, dayjs().format('YYYY-MM-DD'));
 
   const saveKey = () => {
     // 复制 key 时常带上空格或换行，不 trim 的话会让 Authorization 头多一个字符，直接 401
     const k = keyInput.trim();
     if (!k) return;
     setAIConfig({ mode: 'byok', provider: 'deepseek', apiKey: k });
-    setKeyInput(k);
+    setKeyInput('');
+    setEditingKey(false);
     setSaved(true);
     setTestMsg(null);
     setTimeout(() => setSaved(false), 1800);
   };
 
   /**
-   * 用输入框里的 key 直接打一次最小请求。
-   * 用的是 keyInput 而不是已保存的配置 —— 这样「没保存」和「key 无效」能区分开。
+   * 用当前要生效的 key 打一次最小请求：
+   * 编辑中测的是输入框里的，没在编辑就测已保存的。
    */
   const testKey = async () => {
-    const k = keyInput.trim();
+    const k = (editingKey ? keyInput : aiConfig.apiKey ?? '').trim();
     if (!k) {
       setTestMsg({ ok: false, text: '先填入 key' });
       return;
@@ -93,6 +103,23 @@ export default function SettingsScreen() {
     } finally {
       setTesting(false);
     }
+  };
+
+  const beginEditStart = () => {
+    setStartDraft(settings.semesterStart);
+    setStartErr('');
+    setEditingStart(true);
+  };
+
+  const saveStart = () => {
+    const v = startDraft.trim();
+    const d = dayjs(v);
+    if (!d.isValid() || v.length < 8) {
+      setStartErr('格式要像 2026-09-01 这样');
+      return;
+    }
+    patchSettings({ semesterStart: d.format('YYYY-MM-DD') });
+    setEditingStart(false);
   };
 
   return (
@@ -138,56 +165,96 @@ export default function SettingsScreen() {
               存在本机，不上传。用于语音识别、截图识别、文字解析和自动排程。
             </Text>
 
-            <TextInput
-              style={styles.input}
-              value={keyInput}
-              onChangeText={(v) => {
-                setKeyInput(v);
-                setTestMsg(null);
-              }}
-              placeholder="sk-..."
-              placeholderTextColor="#BEBECB"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-
-            {/* 当前存进去的是哪一把，打码显示；换 key 时先看这里对不对 */}
-            <Text style={styles.meta}>当前已保存：{maskKey(aiConfig.apiKey)}</Text>
-
-            <View style={styles.rowGap}>
-              <Pressable
-                onPress={saveKey}
-                style={({ pressed }) => [styles.primaryBtn, pressed && styles.primaryBtnPressed]}
-              >
-                <Text style={styles.primaryBtnText}>保存</Text>
-              </Pressable>
-              <Pressable
-                onPress={testKey}
-                disabled={testing}
-                style={({ pressed }) => [
-                  styles.ghostBtn,
-                  pressed && { opacity: 0.7 },
-                  testing && { opacity: 0.5 },
-                ]}
-              >
-                <Text style={styles.ghostBtnText}>{testing ? '测试中…' : '测试连接'}</Text>
-              </Pressable>
-              {aiConfig.mode !== 'none' ? (
-                <Pressable
-                  style={({ pressed }) => [styles.ghostBtn, pressed && { opacity: 0.7 }]}
-                  onPress={() => {
-                    clearAI();
-                    setKeyInput('');
-                    inited.current = true;
+            {editingKey ? (
+              <>
+                <TextInput
+                  style={styles.input}
+                  value={keyInput}
+                  onChangeText={(v) => {
+                    setKeyInput(v);
                     setTestMsg(null);
                   }}
-                >
-                  <Text style={styles.ghostBtnText}>清除</Text>
-                </Pressable>
-              ) : null}
-            </View>
+                  placeholder="粘贴 sk- 开头的完整 key"
+                  placeholderTextColor="#BEBECB"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoFocus
+                />
+                <View style={styles.rowGap}>
+                  <Pressable
+                    onPress={saveKey}
+                    style={({ pressed }) => [
+                      styles.primaryBtn,
+                      pressed && styles.primaryBtnPressed,
+                    ]}
+                  >
+                    <Text style={styles.primaryBtnText}>保存</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      setEditingKey(false);
+                      setKeyInput('');
+                      setTestMsg(null);
+                    }}
+                    style={({ pressed }) => [styles.ghostBtn, pressed && { opacity: 0.7 }]}
+                  >
+                    <Text style={styles.ghostBtnText}>取消</Text>
+                  </Pressable>
+                </View>
+              </>
+            ) : (
+              <>
+                {/* 已保存的 key：只露前 8 位，剩下是圆点 */}
+                <View style={[styles.input, styles.maskedRow]}>
+                  <Text
+                    style={[styles.maskedText, !aiConfig.apiKey && styles.maskedEmpty]}
+                    numberOfLines={1}
+                  >
+                    {maskKey(aiConfig.apiKey)}
+                  </Text>
+                </View>
+                <View style={styles.rowGap}>
+                  <Pressable
+                    onPress={() => {
+                      setEditingKey(true);
+                      setTestMsg(null);
+                    }}
+                    style={({ pressed }) => [
+                      styles.primaryBtn,
+                      pressed && styles.primaryBtnPressed,
+                    ]}
+                  >
+                    <Text style={styles.primaryBtnText}>
+                      {aiConfig.apiKey ? '更换 key' : '填写 key'}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={testKey}
+                    disabled={testing || !cap.key}
+                    style={({ pressed }) => [
+                      styles.ghostBtn,
+                      pressed && { opacity: 0.7 },
+                      (testing || !cap.key) && { opacity: 0.45 },
+                    ]}
+                  >
+                    <Text style={styles.ghostBtnText}>{testing ? '测试中…' : '测试连接'}</Text>
+                  </Pressable>
+                  {aiConfig.mode !== 'none' ? (
+                    <Pressable
+                      style={({ pressed }) => [styles.ghostBtn, pressed && { opacity: 0.7 }]}
+                      onPress={() => {
+                        clearAI();
+                        setTestMsg(null);
+                      }}
+                    >
+                      <Text style={styles.ghostBtnText}>清除</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </>
+            )}
 
-            {saved ? <Text style={styles.saved}>已保存</Text> : null}
+            {saved ? <Text style={styles.saved}>已保存（不再显示完整 key）</Text> : null}
             {testMsg ? (
               <Text style={[styles.meta, testMsg.ok ? styles.ok : styles.bad]}>{testMsg.text}</Text>
             ) : null}
@@ -211,18 +278,65 @@ export default function SettingsScreen() {
 
           <Text style={styles.section}>课表</Text>
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>开学第一周周一</Text>
-            <Text style={styles.hint}>用于显示「第 N 周」，格式 2026-09-01</Text>
-            <TextInput
-              style={styles.input}
-              value={settings.semesterStart}
-              onChangeText={(v) => patchSettings({ semesterStart: v })}
-              placeholder="2026-09-01"
-              placeholderTextColor="#BEBECB"
-            />
+            <View style={styles.rowBetween}>
+              <Text style={styles.cardTitle}>开学第一周周一</Text>
+              {editingStart ? null : (
+                <Pressable onPress={beginEditStart} hitSlop={10}>
+                  <Text style={styles.linkText}>修改</Text>
+                </Pressable>
+              )}
+            </View>
+            <Text style={styles.hint}>
+              {currentWeek ? `现在是第 ${currentWeek} 周` : '填了才知道「第 N 周」从哪天起算'}
+            </Text>
+
+            {editingStart ? (
+              <>
+                <TextInput
+                  style={styles.input}
+                  value={startDraft}
+                  onChangeText={(v) => {
+                    setStartDraft(v);
+                    setStartErr('');
+                  }}
+                  placeholder="2026-09-01"
+                  placeholderTextColor="#BEBECB"
+                  autoFocus
+                  keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
+                />
+                {startErr ? <Text style={styles.bad}>{startErr}</Text> : null}
+                <View style={styles.rowGap}>
+                  <Pressable
+                    onPress={saveStart}
+                    style={({ pressed }) => [
+                      styles.primaryBtn,
+                      pressed && styles.primaryBtnPressed,
+                    ]}
+                  >
+                    <Text style={styles.primaryBtnText}>保存</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setEditingStart(false)}
+                    style={({ pressed }) => [styles.ghostBtn, pressed && { opacity: 0.7 }]}
+                  >
+                    <Text style={styles.ghostBtnText}>取消</Text>
+                  </Pressable>
+                </View>
+              </>
+            ) : (
+              <View style={[styles.input, styles.maskedRow]}>
+                <Text style={styles.readonlyText}>
+                  {settings.semesterStart
+                    ? dayjs(settings.semesterStart).format('YYYY 年 M 月 D 日')
+                    : '未设置'}
+                </Text>
+              </View>
+            )}
           </View>
 
-          <Text style={styles.footer}>数据全部保存在本机，导出备份后续版本提供。</Text>
+          <Text style={[styles.footer, { marginBottom: insets.bottom }]}>
+            数据全部保存在本机，导出备份后续版本提供。
+          </Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -263,11 +377,12 @@ const styles = StyleSheet.create({
   value: { ...typography.label, color: colors.onSurface },
   okDot: { ...typography.meta, color: '#047857', fontWeight: '600' },
   ok: { color: '#047857' },
-  bad: { color: '#B91C1C' },
+  bad: { ...typography.meta, color: '#B91C1C' },
 
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   rowGap: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs, flexWrap: 'wrap' },
   chev: { fontSize: 18, color: colors.onSurface3 },
+  linkText: { ...typography.label, color: colors.primary, fontWeight: '600' },
 
   input: {
     height: 44,
@@ -277,10 +392,20 @@ const styles = StyleSheet.create({
     color: colors.onSurface,
     fontSize: 14,
   },
+  /** 只读展示：和输入框同高同底，但不可编辑 */
+  maskedRow: { justifyContent: 'center' },
+  maskedText: {
+    fontSize: 14,
+    color: colors.onSurface2,
+    fontVariant: ['tabular-nums'],
+    letterSpacing: 0.5,
+  },
+  maskedEmpty: { color: colors.onSurface3 },
+  readonlyText: { fontSize: 14, color: colors.onSurface },
 
   primaryBtn: {
-    flex: 1,
-    minWidth: 96,
+    flexGrow: 1,
+    flexBasis: 96,
     height: 42,
     borderRadius: radius.md,
     backgroundColor: colors.primary,
