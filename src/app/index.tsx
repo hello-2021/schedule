@@ -201,31 +201,46 @@ export default function HomeScreen() {
   };
 
   /* ---------------- 截图识别 ---------------- */
+  /**
+   * 关掉添加卡片之后再弹系统的图片选择器。
+   *
+   * iOS 上 Modal 的 dismiss 是异步的：如果在同一个 tick 里先 setShowAdd(false)
+   * 又去 present 选择器，UIKit 会因为「已经有一个 presentation 在进行」直接拒绝，
+   * JS 这边既不会 resolve 也不会抛错——表现就是「点了没反应」。
+   * 所以留一段 dismissal 的时间，Android 上几乎可以立刻继续。
+   */
+  const closeCardThen = async (action: () => Promise<void>) => {
+    setShowAdd(false);
+    await new Promise((resolve) => setTimeout(resolve, Platform.OS === 'ios' ? 320 : 60));
+    await action();
+  };
+
   const pickImage = async () => {
     if (!requireKey()) return;
-    setShowAdd(false);
-    try {
-      const res = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        quality: 0.8,
-        base64: true,
-      });
-      if (res.canceled) return;
-      const asset = res.assets?.[0];
-      if (!asset?.base64) return;
+    await closeCardThen(async () => {
+      try {
+        const res = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          quality: 0.8,
+          base64: true,
+        });
+        if (res.canceled) return;
+        const asset = res.assets?.[0];
+        if (!asset?.base64) return;
 
-      const mime = asset.mimeType || 'image/jpeg';
-      const dataUrl = `data:${mime};base64,${asset.base64}`;
+        const mime = asset.mimeType || 'image/jpeg';
+        const dataUrl = `data:${mime};base64,${asset.base64}`;
 
-      setBusy(true);
-      const ds = await parseImage(dataUrl, aiConfig, settings.courses);
-      setDrafts(ds);
-      setShowResult(true);
-    } catch (e) {
-      handleError(e);
-    } finally {
-      setBusy(false);
-    }
+        setBusy(true);
+        const ds = await parseImage(dataUrl, aiConfig, settings.courses);
+        setDrafts(ds);
+        setShowResult(true);
+      } catch (e) {
+        handleError(e);
+      } finally {
+        setBusy(false);
+      }
+    });
   };
 
   /* ---------------- 一句话 ---------------- */
@@ -477,8 +492,9 @@ export default function HomeScreen() {
         onPickImage={pickImage}
         onChat={() => {
           if (!requireKey()) return;
+          // 同理：等卡片 dismiss 完再弹下一个 Modal
           setShowAdd(false);
-          setShowPrompt(true);
+          setTimeout(() => setShowPrompt(true), Platform.OS === 'ios' ? 320 : 60);
         }}
       />
 
@@ -533,40 +549,19 @@ function BackToNow({ bottom, onPress }: { bottom: number; onPress: () => void })
   const anim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
+    // 直接在最终位置渐显，不做位移：小胶囊滑上来反而像「飞过来」
     Animated.timing(anim, {
       toValue: 1,
-      duration: 260,
+      duration: 220,
       easing: Easing.bezier(0.22, 1, 0.36, 1),
       useNativeDriver: Platform.OS !== 'web',
     }).start();
   }, [anim]);
 
-  const exit = () => {
-    Animated.timing(anim, {
-      toValue: 0,
-      duration: 160,
-      easing: Easing.bezier(0.4, 0, 1, 1),
-      useNativeDriver: Platform.OS !== 'web',
-    }).start();
-    onPress();
-  };
-
   return (
-    <Animated.View
-      pointerEvents="box-none"
-      style={[
-        styles.backNowWrap,
-        {
-          bottom,
-          opacity: anim,
-          transform: [
-            { translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) },
-          ],
-        },
-      ]}
-    >
+    <Animated.View pointerEvents="box-none" style={[styles.backNowWrap, { bottom, opacity: anim }]}>
       <Pressable
-        onPress={exit}
+        onPress={onPress}
         style={({ pressed }) => [styles.backNow, pressed && styles.backNowPressed]}
       >
         <Text style={styles.backNowText}>回到本周</Text>
@@ -686,16 +681,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.78)',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(79,70,229,0.28)',
-    ...Platform.select({
-      ios: {
-        shadowColor: '#20203A',
-        shadowOpacity: 0.14,
-        shadowRadius: 12,
-        shadowOffset: { width: 0, height: 4 },
-      },
-      android: { elevation: 4 },
-      default: { boxShadow: '0 4px 12px rgba(32,32,58,0.14)' } as object,
-    }),
+    // 这里不加阴影：半透明底色 + shadow，RN 新架构每帧都要从 alpha 推形状，
+    // 会稳定输出「cannot calculate shadow efficiently」的警告，视觉收益却很小
   },
   backNowPressed: { opacity: 0.7, transform: [{ scale: 0.97 }] },
   backNowText: { fontSize: 12, fontWeight: '600', color: colors.primary },
