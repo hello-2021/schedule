@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -10,7 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { createProvider } from '../lib/ai/provider';
 import { useSafeBack } from '../lib/navigation';
@@ -24,6 +24,8 @@ interface Q {
   question: string;
   hint?: string;
   options?: string[];
+  /** 多选；不写就是单选 */
+  multi?: boolean;
   placeholder?: string;
 }
 
@@ -38,7 +40,7 @@ const QUESTIONS: Q[] = [
   {
     id: 'sleep',
     question: '平时几点睡、几点起？',
-    hint: '写个大概就行，比如「23:30 睡，7:20 起」',
+    hint: '写个大概就行',
     placeholder: '23:30 睡，7:20 起',
   },
   {
@@ -46,6 +48,7 @@ const QUESTIONS: Q[] = [
     question: '一天里你什么时候效率最高？',
     hint: '可多选',
     options: ['早晨', '下午', '晚上', '深夜'],
+    multi: true,
   },
   {
     id: 'focus',
@@ -81,6 +84,7 @@ const QUESTIONS: Q[] = [
 export default function ProfileSetupScreen() {
   const router = useRouter();
   const goBack = useSafeBack();
+  const insets = useSafeAreaInsets();
   const aiConfig = useAppStore((s) => s.aiConfig);
   const setProfile = useAppStore((s) => s.setProfile);
   const existing = useAppStore((s) => s.profile);
@@ -88,18 +92,30 @@ export default function ProfileSetupScreen() {
   const cap = useMemo(() => deriveCapability(aiConfig), [aiConfig]);
 
   const [step, setStep] = useState(0);
+  /** 所有答案都留在这里；回退时直接读，不丢 */
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  /** 生成完的结果，先预览再保存 */
+  const [result, setResult] = useState<Profile | null>(null);
 
   const q = QUESTIONS[step];
   const total = QUESTIONS.length;
   const selected = answers[q?.id] ?? [];
+  const isLast = step === total - 1;
+
+  /** 进入某一题时把之前填的答案放回输入框 */
+  useEffect(() => {
+    if (!q) return;
+    setDraft(answers[q.id]?.[0] ?? '');
+    setErr('');
+    // 只在换题时同步，不跟答案变化联动，否则输入会被自己覆盖
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
 
   const choose = (v: string) => {
-    // 「效率时段」是多选，其余单选
-    if (q.options && q.id === 'best') {
+    if (q.multi) {
       const next = selected.includes(v) ? selected.filter((x) => x !== v) : [...selected, v];
       setAnswers({ ...answers, [q.id]: next });
     } else {
@@ -107,20 +123,30 @@ export default function ProfileSetupScreen() {
     }
   };
 
-  const next = async () => {
-    const value = q.options ? selected.join('、') : draft.trim();
-    const merged = q.options ? answers : { ...answers, [q.id]: [value] };
+  /** 把当前题的内容写回答案簿 */
+  const commitCurrent = (base: Record<string, string[]> = answers) => {
+    if (q.options) return base;
+    const value = draft.trim();
+    if (!value) return base;
+    return { ...base, [q.id]: [value] };
+  };
 
-    if (!q.options) setAnswers(merged);
-    setDraft('');
+  const next = async () => {
+    const merged = commitCurrent();
+    setAnswers(merged);
     setErr('');
 
-    if (step < total - 1) {
+    if (!isLast) {
       setStep(step + 1);
       return;
     }
-
     await finish(merged);
+  };
+
+  const prev = () => {
+    if (step === 0) return;
+    setAnswers(commitCurrent());
+    setStep(step - 1);
   };
 
   const finish = async (all: Record<string, string[]>) => {
@@ -156,17 +182,77 @@ export default function ProfileSetupScreen() {
 
     if (!summary) summary = fallbackSummary(all);
 
-    const profile: Profile = {
+    setResult({
       ...structured,
       summary,
       updatedAt: new Date().toISOString(),
       generatedBy: usedAI ? 'ai' : 'user',
-    };
-
-    setProfile(profile);
+    });
     setBusy(false);
-    goBack();
   };
+
+  /* ---------------- 结果预览 ---------------- */
+  if (result) {
+    const lines = (result.summary ?? '')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    return (
+      <SafeAreaView style={styles.root} edges={['top']}>
+        <View style={styles.header}>
+          <Pressable onPress={() => setResult(null)} style={styles.backBtn} hitSlop={12}>
+            <Text style={styles.backIcon}>‹</Text>
+          </Pressable>
+          <Text style={styles.headerTitle}>你的画像</Text>
+          <View style={{ width: 32 }} />
+        </View>
+
+        <ScrollView contentContainerStyle={styles.body}>
+          <View style={styles.summaryCard}>
+            <Text style={styles.summaryLabel}>
+              {result.generatedBy === 'ai' ? 'AI 整理' : '按你的回答整理'}
+            </Text>
+            {lines.map((line, i) => (
+              <Text key={i} style={styles.summaryLine}>
+                {line}
+              </Text>
+            ))}
+          </View>
+
+          <View style={styles.tagRow}>
+            {result.sleepTime ? <Text style={styles.tag}>睡 {result.sleepTime}</Text> : null}
+            {result.wakeTime ? <Text style={styles.tag}>起 {result.wakeTime}</Text> : null}
+            {result.focusMinutes ? (
+              <Text style={styles.tag}>专注 {result.focusMinutes} 分钟</Text>
+            ) : null}
+            {result.commuteMinutes ? (
+              <Text style={styles.tag}>步行 {result.commuteMinutes} 分钟</Text>
+            ) : null}
+          </View>
+
+          <Text style={styles.note}>保存后，日程建议会按这份画像来排。随时可以回来改。</Text>
+        </ScrollView>
+
+        <View style={[styles.bottom, { paddingBottom: insets.bottom + spacing.lg }]}>
+          <Pressable
+            onPress={() => {
+              setProfile(result);
+              goBack();
+            }}
+            style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.85 }]}
+          >
+            <Text style={styles.primaryBtnText}>保存并返回</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setResult(null)}
+            style={({ pressed }) => [styles.ghostBtn, { marginTop: spacing.sm }, pressed && { opacity: 0.7 }]}
+          >
+            <Text style={styles.ghostBtnText}>回去改一改</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   if (!q) return null;
 
@@ -188,7 +274,11 @@ export default function ProfileSetupScreen() {
           </Text>
         </View>
 
-        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={styles.body}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+        >
           <Text style={styles.question}>{q.question}</Text>
           {q.hint ? <Text style={styles.hint}>{q.hint}</Text> : null}
 
@@ -200,7 +290,11 @@ export default function ProfileSetupScreen() {
                   <Pressable
                     key={opt}
                     onPress={() => choose(opt)}
-                    style={({ pressed }) => [styles.chip, on && styles.chipOn, pressed && { opacity: 0.7 }]}
+                    style={({ pressed }) => [
+                      styles.chip,
+                      on && styles.chipOn,
+                      pressed && { opacity: 0.7 },
+                    ]}
                   >
                     <Text style={[styles.chipText, on && styles.chipTextOn]}>{opt}</Text>
                   </Pressable>
@@ -218,8 +312,8 @@ export default function ProfileSetupScreen() {
             />
           )}
 
-          {existing?.summary ? (
-            <View style={styles.note}>
+          {step === 0 && existing?.summary ? (
+            <View style={styles.noteBox}>
               <Text style={styles.noteLabel}>上次的画像</Text>
               <Text style={styles.noteText}>{existing.summary}</Text>
             </View>
@@ -228,38 +322,52 @@ export default function ProfileSetupScreen() {
           {err ? <Text style={styles.err}>{err}</Text> : null}
         </ScrollView>
 
-        <View style={styles.bottom}>
-          <Pressable
-            style={({ pressed }) => [
-              styles.primaryBtn,
-              busy && styles.primaryBtnDisabled,
-              pressed && { opacity: 0.85 },
-            ]}
-            onPress={next}
-            disabled={busy}
-          >
-            <Text style={styles.primaryBtnText}>
-              {busy ? '正在整理…' : step === total - 1 ? '生成我的画像' : '下一步'}
-            </Text>
-          </Pressable>
+        <View style={[styles.bottom, { paddingBottom: insets.bottom + spacing.lg }]}>
+          <View style={styles.row}>
+            <Pressable
+              onPress={prev}
+              disabled={step === 0 || busy}
+              style={({ pressed }) => [
+                styles.ghostBtn,
+                (step === 0 || busy) && styles.disabled,
+                pressed && { opacity: 0.7 },
+              ]}
+            >
+              <Text style={styles.ghostBtnText}>上一页</Text>
+            </Pressable>
+            <Pressable
+              style={({ pressed }) => [
+                styles.primaryBtn,
+                busy && styles.disabled,
+                pressed && { opacity: 0.85 },
+              ]}
+              onPress={next}
+              disabled={busy}
+            >
+              <Text style={styles.primaryBtnText}>
+                {busy ? '正在整理…' : isLast ? '生成我的画像' : '下一步'}
+              </Text>
+            </Pressable>
+          </View>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
-/** 没有 AI 时的兜底：把答案拼成一句话 */
+/** 没有 AI 时的兜底：按条目拼，比一句话更好读 */
 function fallbackSummary(all: Record<string, string[]>): string {
   const get = (k: string) => (all[k] ?? []).join('、');
-  const parts: string[] = [];
-  if (get('grade')) parts.push(get('grade'));
-  if (get('sleep')) parts.push(get('sleep'));
-  if (get('best')) parts.push(`效率最高在${get('best')}`);
-  if (get('focus')) parts.push(`单次专注约${get('focus')}`);
-  if (get('commute')) parts.push(`到教学楼${get('commute')}`);
-  if (get('fixed')) parts.push(`固定活动：${get('fixed')}`);
-  if (get('avoid')) parts.push(`不希望被安排：${get('avoid')}`);
-  return parts.join('；') || '还没有填写个人情况';
+  const lines: string[] = [];
+  if (get('grade')) lines.push(`· 身份：${get('grade')}`);
+  if (get('sleep')) lines.push(`· 作息：${get('sleep')}`);
+  if (get('best')) lines.push(`· 高效时段：${get('best')}`);
+  if (get('focus')) lines.push(`· 单次专注：${get('focus')}`);
+  if (get('commute')) lines.push(`· 通勤：到教学楼 ${get('commute')}`);
+  if (get('fixed')) lines.push(`· 固定活动：${get('fixed')}`);
+  if (get('goals')) lines.push(`· 正在推进：${get('goals')}`);
+  if (get('avoid')) lines.push(`· 不想被安排：${get('avoid')}`);
+  return lines.join('\n') || '还没有填写个人情况';
 }
 
 const styles = StyleSheet.create({
@@ -273,6 +381,7 @@ const styles = StyleSheet.create({
   },
   backBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
   backIcon: { fontSize: 28, lineHeight: 32, color: colors.onSurface2 },
+  headerTitle: { ...typography.cardTitle, color: colors.onSurface, flex: 1 },
   progressTrack: {
     flex: 1,
     height: 4,
@@ -316,7 +425,7 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
   },
 
-  note: {
+  noteBox: {
     marginTop: spacing.lg,
     padding: spacing.md,
     borderRadius: radius.md,
@@ -326,16 +435,49 @@ const styles = StyleSheet.create({
   noteLabel: { ...typography.meta, color: colors.onSurface3 },
   noteText: { ...typography.caption, color: colors.onSurface2, lineHeight: 18 },
 
+  summaryCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
+    padding: spacing.xl,
+    gap: spacing.sm,
+  },
+  summaryLabel: { ...typography.meta, color: colors.onSurface3 },
+  summaryLine: { ...typography.body, color: colors.onSurface, lineHeight: 22 },
+
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
+  tag: {
+    ...typography.label,
+    color: colors.onPrimaryContainer,
+    backgroundColor: colors.primaryContainer,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    overflow: 'hidden',
+  },
+  note: { ...typography.caption, color: colors.onSurface3, lineHeight: 18, marginTop: spacing.sm },
+
   err: { ...typography.caption, color: colors.danger },
 
-  bottom: { padding: spacing.lg, paddingBottom: spacing.xxl },
+  bottom: { padding: spacing.lg },
+  row: { flexDirection: 'row', gap: spacing.sm },
   primaryBtn: {
+    flex: 1,
     height: 48,
     borderRadius: radius.md,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryBtnDisabled: { opacity: 0.6 },
   primaryBtnText: { color: '#fff', fontSize: 15, fontWeight: '600' },
+  ghostBtn: {
+    height: 48,
+    paddingHorizontal: spacing.xl,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.outline,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ghostBtnText: { color: colors.onSurface2, fontSize: 15 },
+  disabled: { opacity: 0.45 },
 });
