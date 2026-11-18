@@ -1,4 +1,5 @@
-import { Platform } from 'react-native';
+import { useRef } from 'react';
+import { Animated, Platform } from 'react-native';
 import {
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
@@ -36,12 +37,16 @@ import {
  * - iOS 用 lpcm（LinearPCM），输出就是 16-bit PCM，封成 .wav 可直接喂 ASR
  * - Android 只能 mpeg4/aac，先存着，转码方案待补
  * - web 用 MediaRecorder 的 webm/opus，后续再转码
+ *
+ * `isMeteringEnabled` 打开后 `getStatus().metering` 才有值（dBFS，-160…0），
+ * 波形直接拿它画，不再用假循环。
  */
 const NATIVE_OPTIONS = {
   extension: '.wav',
   sampleRate: 16000,
   numberOfChannels: 1,
   bitRate: 128000,
+  isMeteringEnabled: true,
   ios: {
     extension: '.wav',
     sampleRate: 16000,
@@ -65,6 +70,11 @@ const NATIVE_OPTIONS = {
   },
 } as unknown as RecordingOptions;
 
+/** 轮询间隔：60ms ≈ 16fps，够波形跟手，又不至于把 JS 线程占满 */
+const METER_INTERVAL = 60;
+/** 认为「有声音」的最小声压。语音通常在 -45 ~ -10 dBFS */
+const METER_FLOOR_DB = -52;
+
 export interface VoiceResult {
   /** Web 才有：解码好、已经转成 WAV 的 Blob */
   blob?: Blob;
@@ -76,16 +86,42 @@ export interface VoiceResult {
 /**
  * 录音控制器。
  * 必须在组件里调用（内部用了 expo-audio 的 hook）。
+ *
+ * `level` 是喂给波形的 Animated.Value（0–1），用 setValue 推进，
+ * 不走 React state，所以录音时整页不会因为音量变化重渲染。
  */
 export function useVoice() {
   const isWeb = Platform.OS === 'web';
   const nativeRecorder = useAudioRecorder(NATIVE_OPTIONS);
-  let startedAt = 0;
+  const startedAt = useRef(0);
+
+  const level = useRef(new Animated.Value(0)).current;
+  const meterTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopMetering = () => {
+    if (meterTimer.current) {
+      clearInterval(meterTimer.current);
+      meterTimer.current = null;
+    }
+  };
+
+  const startMetering = () => {
+    stopMetering();
+    let smooth = 0;
+    meterTimer.current = setInterval(() => {
+      const db = nativeRecorder.getStatus()?.metering;
+      const target =
+        typeof db === 'number' ? Math.max(0, Math.min(1, (db - METER_FLOOR_DB) / -METER_FLOOR_DB)) : 0;
+      // 起音快、回落慢，声音停下来时波形是收回去而不是瞬间塌掉
+      smooth += (target - smooth) * (target > smooth ? 0.6 : 0.22);
+      level.setValue(smooth);
+    }, METER_INTERVAL);
+  };
 
   const start = async (): Promise<void> => {
     if (isWeb) {
       await startWebRecording();
-      startedAt = Date.now();
+      startedAt.current = Date.now();
       return;
     }
 
@@ -97,10 +133,14 @@ export function useVoice() {
     await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
     await nativeRecorder.prepareToRecordAsync();
     nativeRecorder.record();
-    startedAt = Date.now();
+    startedAt.current = Date.now();
+    startMetering();
   };
 
   const stop = async (): Promise<VoiceResult | null> => {
+    stopMetering();
+    level.setValue(0);
+
     if (isWeb) {
       const rec = await stopWebRecording();
       if (!rec) return null;
@@ -112,8 +152,8 @@ export function useVoice() {
     await nativeRecorder.stop();
     const uri = nativeRecorder.uri;
     if (!uri) return null;
-    return { uri, durationMs: Date.now() - startedAt };
+    return { uri, durationMs: Date.now() - startedAt.current };
   };
 
-  return { start, stop, isWeb };
+  return { start, stop, isWeb, level, hasMetering: !isWeb };
 }

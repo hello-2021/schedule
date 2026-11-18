@@ -1,5 +1,13 @@
-import { useEffect, useRef } from 'react';
-import { Animated, Easing, Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Animated,
+  Easing,
+  Platform,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
 import { colors, radius } from '../theme/tokens';
 
@@ -11,92 +19,145 @@ interface Props {
   cancelling?: boolean;
   /** 正在上传识别 */
   transcribing?: boolean;
+  /** 实时音量 0–1，由 useVoice 里的采样器写入 */
+  level: Animated.Value;
+  /** 当前平台有没有真实电平；没有（Web）就退化成匀速呼吸 */
+  hasMetering?: boolean;
+  /** 与主按钮同一套定位参数，保证「从按钮里长出来」 */
+  right: number;
+  bottom: number;
 }
 
-const BARS = 18;
+const BARS = 19;
+const BAR_H = 22;
 
 /**
  * 按住说话时的横条。
  *
- * 从右下角那个小加号「长」出来：宽度、高度、圆角一起补间，
- * 时长 320ms、曲线头尾平缓中间快，和卡片展开用的是同一套。
+ * 动效只用 transform + opacity，全部走 native driver：
+ * 之前是靠补间 width，每帧都要重新排版，按住时掉帧很明显。
  *
- * 波形不是真频谱——真要接 AnalyserNode 成本高且收益小，
- * 这里用一个循环的 Animated.Value 给每根柱子不同的插值区间，
- * 视觉上错落就够，让人知道「它在听」。
+ * 波形是真实电平：useVoice 每 60ms 读一次 metering，写进 Animated.Value，
+ * 这里每根柱子按中间高、两边低的包络去缩放它。
  */
-export default function VoiceBar({ visible, seconds, cancelling, transcribing }: Props) {
+export default function VoiceBar({
+  visible,
+  seconds,
+  cancelling,
+  transcribing,
+  level,
+  hasMetering = true,
+  right,
+  bottom,
+}: Props) {
   const { width } = useWindowDimensions();
   const expand = useRef(new Animated.Value(0)).current;
-  const pulse = useRef(new Animated.Value(0)).current;
+  const idle = useRef(new Animated.Value(0)).current;
+  const [mounted, setMounted] = useState(visible);
 
   useEffect(() => {
+    if (visible) {
+      setMounted(true);
+      Animated.timing(expand, {
+        toValue: 1,
+        duration: 240,
+        easing: Easing.bezier(0.22, 1, 0.36, 1),
+        useNativeDriver: true,
+      }).start();
+      return;
+    }
     Animated.timing(expand, {
-      toValue: visible ? 1 : 0,
-      duration: visible ? 320 : 200,
-      easing: Easing.bezier(0.65, 0, 0.35, 1),
-      useNativeDriver: false, // 宽高是布局属性，不能走 native driver
-    }).start();
+      toValue: 0,
+      duration: 160,
+      easing: Easing.bezier(0.4, 0, 1, 1),
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) setMounted(false);
+    });
   }, [visible, expand]);
 
   useEffect(() => {
-    if (!visible) {
-      pulse.setValue(0);
-      return;
-    }
+    if (!visible || hasMetering) return;
     const loop = Animated.loop(
-      Animated.timing(pulse, {
-        toValue: 1,
-        duration: 1000,
-        easing: Easing.linear,
-        useNativeDriver: false,
-      }),
+      Animated.sequence([
+        Animated.timing(idle, {
+          toValue: 1,
+          duration: 640,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(idle, {
+          toValue: 0.28,
+          duration: 640,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]),
     );
     loop.start();
     return () => {
       loop.stop();
-      pulse.setValue(0);
+      idle.setValue(0);
     };
-  }, [visible, pulse]);
+  }, [visible, hasMetering, idle]);
 
-  if (!visible) return null;
+  if (!mounted) return null;
 
-  const barWidth = Math.min(width - 24, 360);
-
-  const boxW = expand.interpolate({ inputRange: [0, 1], outputRange: [38, barWidth] });
-  const boxR = expand.interpolate({ inputRange: [0, 1], outputRange: [12, 26] });
-  const innerOpacity = expand.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0, 0, 1] });
-
+  const barWidth = Math.min(width - right * 2, 360);
+  const drive = hasMetering ? level : idle;
   const bg = cancelling ? '#DC2626' : colors.primary;
 
   return (
     <Animated.View
+      pointerEvents="none"
       style={[
         styles.bar,
         {
-          width: boxW,
-          borderRadius: boxR,
+          right,
+          bottom,
+          width: barWidth,
           backgroundColor: bg,
+          opacity: expand,
+          transform: [
+            { translateY: expand.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) },
+            { scale: expand.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) },
+          ],
+          transformOrigin: 'right bottom',
         },
       ]}
     >
-      <Animated.View style={[styles.inner, { opacity: innerOpacity }]}>
+      <View style={styles.inner}>
         <View style={[styles.dot, transcribing && styles.dotIdle]} />
         <View style={styles.wave}>
           {Array.from({ length: BARS }, (_, i) => {
-            const h = pulse.interpolate({
-              inputRange: [0, 0.25, 0.5, 0.75, 1],
-              outputRange: [5, 6 + ((i * 7) % 15), 6 + ((i * 11) % 9), 6 + ((i * 5) % 13), 5],
-            });
-            return <Animated.View key={i} style={[styles.barItem, { height: h }]} />;
+            // 中间高两边低，像真正的电平表
+            const weight = 0.32 + 0.68 * Math.sin((Math.PI * (i + 0.5)) / BARS);
+            return (
+              <Animated.View
+                key={i}
+                style={[
+                  styles.barItem,
+                  {
+                    transform: [
+                      {
+                        scaleY: drive.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0.12, weight],
+                        }),
+                      },
+                    ],
+                  },
+                ]}
+              />
+            );
           })}
         </View>
         <Text style={styles.time}>{transcribing ? '识别中' : `${seconds.toFixed(1)}"`}</Text>
-      </Animated.View>
+      </View>
 
-      <Animated.Text style={[styles.hint, { opacity: innerOpacity }]} pointerEvents="none">
+      <Text style={styles.hint} pointerEvents="none">
         {cancelling ? '松开取消' : '松开发送 · 上滑取消'}
-      </Animated.Text>
+      </Text>
     </Animated.View>
   );
 }
@@ -104,10 +165,9 @@ export default function VoiceBar({ visible, seconds, cancelling, transcribing }:
 const styles = StyleSheet.create({
   bar: {
     position: 'absolute',
-    right: 12,
-    bottom: 12,
     height: 56,
     justifyContent: 'center',
+    borderRadius: radius.sheet,
     overflow: 'hidden',
     ...Platform.select({
       ios: {
@@ -128,8 +188,13 @@ const styles = StyleSheet.create({
   },
   dot: { width: 7, height: 7, borderRadius: 7, backgroundColor: '#FCA5A5' },
   dotIdle: { backgroundColor: '#FDE68A' },
-  wave: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 3, height: 24 },
-  barItem: { width: 3, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.88)' },
+  wave: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 3, height: BAR_H },
+  barItem: {
+    width: 3,
+    height: BAR_H,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255,255,255,0.88)',
+  },
   time: {
     fontSize: 11.5,
     color: 'rgba(255,255,255,0.92)',
