@@ -20,12 +20,13 @@ import ConfirmModal from '../components/ConfirmModal';
 import EventDetail from '../components/EventDetail';
 import PromptModal from '../components/PromptModal';
 import ResultSheet from '../components/ResultSheet';
+import SettingsIcon from '../components/SettingsIcon';
 import VoiceBar from '../components/VoiceBar';
 import WeekGrid from '../components/WeekGrid';
 import { AIError, createProvider } from '../lib/ai/provider';
 import type { Draft } from '../lib/fallback';
 import { parseImage, parseText } from '../lib/parse';
-import { mondayOf, weekDates, weekNumber } from '../lib/date';
+import { mondayOf, weekDates, weekNumber, weekOfYear } from '../lib/date';
 import { useVoice } from '../lib/voice';
 import { deriveCapability, selectByDate, useAppStore } from '../store/events';
 import { colors, interaction, radius, spacing } from '../theme/tokens';
@@ -62,10 +63,10 @@ export default function HomeScreen() {
    * 底部控件的位置。
    * 不放进 SafeAreaView：绝对定位的子元素在不同平台上对 padding 的解释不一致，
    * 直接拿 insets 算坐标，屏幕底边到按钮的距离是个确定值。
-   * +26 是为了让 FAB 离开底部上滑手势的触发区（系统手势区约 24pt）。
+   * +20 让按钮离开底部上滑手势区（系统手势区约 24pt），又不至于浮得太高。
    */
-  const bottomInset = insets.bottom + 26;
-  const sideInset = 18;
+  const bottomInset = insets.bottom + 20;
+  const sideInset = 20;
 
   const [weekOffset, setWeekOffset] = useState(0);
   const [showAdd, setShowAdd] = useState(false);
@@ -88,9 +89,21 @@ export default function HomeScreen() {
   /* 自绘提示（替代 Alert） */
   const [alertState, setAlertState] = useState<AlertState | null>(null);
 
-  const monday = useMemo(() => mondayOf(dayjs().add(weekOffset, 'week')), [weekOffset]);
-  const week = useMemo(() => weekDates(monday), [monday]);
-  const wn = weekNumber(settings.semesterStart, week[0]);
+  /**
+   * 上一周 / 本周 / 下一周，一次算好交给 WeekGrid。
+   * 三屏都要渲染，所以邻居周的数据必须提前存在，不能等滑动时才查。
+   */
+  const weeks = useMemo(
+    () =>
+      [-1, 0, 1].map((d) => {
+        const monday = mondayOf(dayjs().add(weekOffset + d, 'week'));
+        const dates = weekDates(monday);
+        const label = weekNumber(settings.semesterStart, dates[0]) ?? weekOfYear(monday);
+        return { dates, label };
+      }),
+    [weekOffset, settings.semesterStart],
+  );
+  const isThisWeek = weekOffset === 0;
   const byDate = useMemo(() => selectByDate(events), [events]);
 
   /* ---------------- 首次提示 ---------------- */
@@ -378,9 +391,9 @@ export default function HomeScreen() {
     <View style={styles.root}>
       <View style={[styles.gridArea, { paddingTop: insets.top }]}>
         <WeekGrid
-          week={week}
+          weeks={weeks}
           events={byDate}
-          weekLabel={wn}
+          isThisWeek={isThisWeek}
           onSwipeWeek={swipeWeek}
           onPressEvent={(e) => setSelected(e)}
         />
@@ -418,8 +431,11 @@ export default function HomeScreen() {
         ]}
         hitSlop={12}
       >
-        <Text style={styles.settingsIcon}>⚙</Text>
+        <SettingsIcon size={22} />
       </Pressable>
+
+      {/* 不在本周时，正下方浮出「回到本周」 */}
+      {!isThisWeek ? <BackToNow bottom={bottomInset} onPress={() => setWeekOffset(0)} /> : null}
 
       {/* 主按钮：点击 = 手动添加，按住 = 说话。
           录音时不能卸载：卸载就等于丢掉 PanResponder，手指抬起的事件再也收不到，
@@ -509,6 +525,56 @@ export default function HomeScreen() {
   );
 }
 
+/**
+ * 「回到本周」。
+ * 只在翻到别的周时出现，从底部浮上来；半透明，压住日程也还能看见下面的内容。
+ */
+function BackToNow({ bottom, onPress }: { bottom: number; onPress: () => void }) {
+  const anim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: 1,
+      duration: 260,
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  }, [anim]);
+
+  const exit = () => {
+    Animated.timing(anim, {
+      toValue: 0,
+      duration: 160,
+      easing: Easing.bezier(0.4, 0, 1, 1),
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+    onPress();
+  };
+
+  return (
+    <Animated.View
+      pointerEvents="box-none"
+      style={[
+        styles.backNowWrap,
+        {
+          bottom,
+          opacity: anim,
+          transform: [
+            { translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) },
+          ],
+        },
+      ]}
+    >
+      <Pressable
+        onPress={exit}
+        style={({ pressed }) => [styles.backNow, pressed && styles.backNowPressed]}
+      >
+        <Text style={styles.backNowText}>回到本周</Text>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.surface2 },
   /** 周表区域：只吃顶部安全区，底部留给悬浮控件 */
@@ -552,18 +618,28 @@ const styles = StyleSheet.create({
 
   settingsBtn: {
     position: 'absolute',
-    width: 32,
-    height: 32,
+    width: 40,
+    height: 40,
     borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.72)',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#20203A',
+        shadowOpacity: 0.12,
+        shadowRadius: 10,
+        shadowOffset: { width: 0, height: 3 },
+      },
+      android: { elevation: 3 },
+      default: { boxShadow: '0 3px 10px rgba(32,32,58,0.12)' } as object,
+    }),
   },
   settingsBtnPressed: {
     opacity: interaction.pressOpacity,
     transform: [{ scale: interaction.pressScale }],
-    backgroundColor: 'rgba(27,27,31,0.06)',
+    backgroundColor: 'rgba(255,255,255,0.92)',
   },
-  settingsIcon: { fontSize: 16, lineHeight: 19, color: '#5A5A66' },
 
   /** 手势容器：和按钮同大小，避免 responder 抢到整屏 */
   fabWrap: {
@@ -575,11 +651,52 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 14,
-    backgroundColor: 'rgba(79,70,229,0.45)',
+    backgroundColor: 'rgba(79,70,229,0.62)',
     alignItems: 'center',
     justifyContent: 'center',
+    ...Platform.select({
+      ios: {
+        shadowColor: colors.primary,
+        shadowOpacity: 0.32,
+        shadowRadius: 14,
+        shadowOffset: { width: 0, height: 5 },
+      },
+      android: { elevation: 6 },
+      default: { boxShadow: '0 5px 14px rgba(79,70,229,0.32)' } as object,
+    }),
   },
   fabIcon: { color: '#fff', fontSize: 19, lineHeight: 22, fontWeight: '400' },
   /** 录音时按钮留在原地但不显示 */
   fabHidden: { opacity: 0 },
+
+  /** 「回到本周」：居中、半透明，压在日程上也看得见底下的格子 */
+  backNowWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 12,
+  },
+  backNow: {
+    height: 30,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.78)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(79,70,229,0.28)',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#20203A',
+        shadowOpacity: 0.14,
+        shadowRadius: 12,
+        shadowOffset: { width: 0, height: 4 },
+      },
+      android: { elevation: 4 },
+      default: { boxShadow: '0 4px 12px rgba(32,32,58,0.14)' } as object,
+    }),
+  },
+  backNowPressed: { opacity: 0.7, transform: [{ scale: 0.97 }] },
+  backNowText: { fontSize: 12, fontWeight: '600', color: colors.primary },
 });

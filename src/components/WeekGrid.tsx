@@ -1,5 +1,5 @@
 import dayjs from 'dayjs';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 
-import { minutesBetween, positionOf, shortDate, weekOfYear } from '../lib/date';
+import { minutesBetween, positionOf, shortDate } from '../lib/date';
 import { colors, eventColors, layout, radius } from '../theme/tokens';
 import type { ScheduleEvent } from '../types';
 
@@ -26,10 +26,20 @@ const COMMIT_DY = 56;
 /** 头尾平缓、中间快 */
 const EASE_SOFT = Easing.bezier(0.65, 0, 0.35, 1);
 
+export interface WeekPage {
+  dates: string[];
+  label: number | null;
+}
+
 interface Props {
-  week: string[];
+  /**
+   * 上一周 / 当前周 / 下一周，三屏常驻。
+   * 三屏都提前画好，滑动时露出来的是已经存在的表，不会出现「滑完才画线」的闪。
+   */
+  weeks: WeekPage[];
   events: Record<string, ScheduleEvent[]>;
-  weekLabel: number | null;
+  /** 当前这周就是本周：周数后面挂「（本周）」 */
+  isThisWeek: boolean;
   onPressEvent?: (e: ScheduleEvent) => void;
   onSwipeWeek?: (delta: 1 | -1) => void;
 }
@@ -56,45 +66,101 @@ export function colorOf(e: ScheduleEvent) {
 }
 
 /**
- * 内容换掉时淡入，而不是「先闪一下再变」。
+ * 内容换掉时做真正的交叉淡入淡出：新内容淡入、旧内容同时淡出。
  *
- * 关键在于换字和值置零发生在同一次提交里：新字第一帧就是 opacity 0，
- * 所以看不到文字内容跳变，只看到它渐显。
+ * 之前是「置 0 再淡入」，看起来还是像突然换了张字。
+ * 这里两层的 key 都保留，旧的一层绝对定位盖在上面，播完再卸载。
  */
-function FadeText({
-  value,
-  style,
-  numberOfLines = 1,
-}: {
-  value: string;
-  style?: object;
-  numberOfLines?: number;
-}) {
-  const opacity = useRef(new Animated.Value(1)).current;
-  const first = useRef(true);
+function useCrossFade(key: string) {
+  const [cur, setCur] = useState(key);
+  const [prev, setPrev] = useState<string | null>(null);
+  const inOp = useRef(new Animated.Value(1)).current;
+  const outOp = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    opacity.setValue(0);
-    Animated.timing(opacity, {
-      toValue: 1,
-      duration: 260,
-      easing: Easing.bezier(0.22, 1, 0.36, 1),
-      useNativeDriver: true,
-    }).start();
-  }, [value, opacity]);
+    if (key === cur) return;
+    setPrev(cur);
+    setCur(key);
+    inOp.setValue(0);
+    outOp.setValue(1);
+    Animated.parallel([
+      Animated.timing(inOp, {
+        toValue: 1,
+        duration: 320,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(outOp, {
+        toValue: 0,
+        duration: 240,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+    ]).start(({ finished }) => {
+      if (finished) setPrev(null);
+    });
+  }, [key, cur, inOp, outOp]);
 
+  return { cur, prev, inOp, outOp };
+}
+
+/** 表头日期：日期变了就交叉淡入淡出 */
+function FadeDate({ value, style }: { value: string; style?: object }) {
+  const { cur, prev, inOp, outOp } = useCrossFade(value);
   return (
-    <Animated.Text style={[style, { opacity }]} numberOfLines={numberOfLines}>
-      {value}
-    </Animated.Text>
+    <View style={styles.fadeBox}>
+      <Animated.Text style={[style, { opacity: inOp }]} numberOfLines={1}>
+        {cur}
+      </Animated.Text>
+      {prev !== null ? (
+        <Animated.Text
+          style={[style, styles.fadeLayer, styles.fadeCenter, { opacity: outOp }]}
+          numberOfLines={1}
+        >
+          {prev}
+        </Animated.Text>
+      ) : null}
+    </View>
   );
 }
 
-export default function WeekGrid({ week, events, weekLabel, onPressEvent, onSwipeWeek }: Props) {
+/** 周数标签：内容（第几周 + 是否本周）变了就交叉淡入淡出 */
+function WeekLabel({
+  label,
+  isCurrent,
+  style,
+}: {
+  label: string;
+  isCurrent: boolean;
+  style?: object;
+}) {
+  const key = `${label}${isCurrent ? '*' : ''}`;
+  const { cur, prev, inOp, outOp } = useCrossFade(key);
+  const text = cur.replace(/\*$/, '');
+  const thisWeek = cur.endsWith('*');
+  const prevText = prev ? prev.replace(/\*$/, '') : null;
+  const prevThisWeek = prev ? prev.endsWith('*') : false;
+
+  return (
+    <View style={styles.fadeBox}>
+      <Animated.Text style={[style, { opacity: inOp }]} numberOfLines={1}>
+        {text}
+        {thisWeek ? <Text style={styles.thisWeek}>（本周）</Text> : null}
+      </Animated.Text>
+      {prevText !== null ? (
+        <Animated.Text
+          style={[style, styles.fadeLayer, { opacity: outOp }]}
+          numberOfLines={1}
+        >
+          {prevText}
+          {prevThisWeek ? <Text style={styles.thisWeek}>（本周）</Text> : null}
+        </Animated.Text>
+      ) : null}
+    </View>
+  );
+}
+
+export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSwipeWeek }: Props) {
   const { width } = useWindowDimensions();
   /** 窄屏：周数放到顶部一行，网格占满宽度 */
   const isNarrow = width < 480;
@@ -102,12 +168,19 @@ export default function WeekGrid({ week, events, weekLabel, onPressEvent, onSwip
   const [gridH, setGridH] = useState(0);
   const rowH = gridH > 0 ? gridH / HOURS : 0;
   const today = dayjs().format('YYYY-MM-DD');
-  const nowH = dayjs().hour() + dayjs().minute() / 60;
-
-  const label = weekLabel ? `第${weekLabel}周` : `第${weekOfYear(dayjs(week[0]))}周`;
+  const current = weeks[1];
 
   const gridHRef = useRef(0);
-  const translateY = useRef(new Animated.Value(0)).current;
+  const offset = useRef(new Animated.Value(0)).current;
+  /** 换完数据要把位移归零，但必须和新数据同一次提交，否则会闪一帧旧内容 */
+  const pendingReset = useRef(false);
+
+  useLayoutEffect(() => {
+    if (pendingReset.current) {
+      pendingReset.current = false;
+      offset.setValue(0);
+    }
+  }, [weeks, offset]);
 
   const onGridLayout = (e: LayoutChangeEvent) => {
     const h = e.nativeEvent.layout.height;
@@ -117,27 +190,26 @@ export default function WeekGrid({ week, events, weekLabel, onPressEvent, onSwip
 
   const settle = (dir: 1 | -1) => {
     const H = gridHRef.current || 0;
-    Animated.timing(translateY, {
+    Animated.timing(offset, {
       toValue: -dir * H,
-      duration: 210,
+      duration: 220,
       easing: EASE_SOFT,
       useNativeDriver: true,
     }).start(() => {
-      // 换数据和归位放在同一个回调里：新一周在屏幕外先落位，再滑进来，
-      // 中间不会出现「新数据停在旧位置」的那一帧。
+      pendingReset.current = true;
       onSwipeWeek?.(dir);
-      translateY.setValue(dir * H);
-      Animated.timing(translateY, {
-        toValue: 0,
-        duration: 240,
-        easing: EASE_SOFT,
-        useNativeDriver: true,
-      }).start();
+      // 兜底：万一 weeks 引用没变（比如同一周反复滑），也要归位
+      requestAnimationFrame(() => {
+        if (pendingReset.current) {
+          pendingReset.current = false;
+          offset.setValue(0);
+        }
+      });
     });
   };
 
   const cancel = () => {
-    Animated.timing(translateY, {
+    Animated.timing(offset, {
       toValue: 0,
       duration: 220,
       easing: EASE_SOFT,
@@ -151,7 +223,7 @@ export default function WeekGrid({ week, events, weekLabel, onPressEvent, onSwip
         onMoveShouldSetPanResponder: (_, g) =>
           Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
         onPanResponderMove: (_, g) => {
-          translateY.setValue(g.dy * 0.92);
+          offset.setValue(g.dy * 0.92);
         },
         onPanResponderRelease: (_, g) => {
           if (g.dy < -COMMIT_DY) settle(1);
@@ -178,23 +250,24 @@ export default function WeekGrid({ week, events, weekLabel, onPressEvent, onSwip
   };
 
   const headH = isNarrow ? 34 : layout.headerHeight;
+  const label = current.label ? `第${current.label}周` : '';
 
   return (
     <View style={[styles.root, isNarrow && styles.rootNarrow]} {...pan.panHandlers}>
       {isNarrow ? (
         <View style={styles.topLabelWrap}>
-          <FadeText value={label} style={styles.topLabel} />
+          <WeekLabel label={label} isCurrent={isThisWeek} style={styles.topLabel} />
         </View>
       ) : (
         <View style={styles.sidebar}>
-          <FadeText value={label} style={styles.sidebarText} />
+          <WeekLabel label={label} isCurrent={isThisWeek} style={styles.sidebarText} />
         </View>
       )}
 
       <View style={styles.main}>
         <View style={[styles.headRow, { height: headH }]}>
           <View style={{ width: TIME_W }} />
-          {week.map((d) => {
+          {current.dates.map((d) => {
             const isToday = d === today;
             const day = dayjs(d);
             const weekday = ['日', '一', '二', '三', '四', '五', '六'][day.day()];
@@ -203,7 +276,7 @@ export default function WeekGrid({ week, events, weekLabel, onPressEvent, onSwip
                 <Text style={[styles.headWeekday, isToday && styles.headWeekdayToday]}>
                   {weekday}
                 </Text>
-                <FadeText
+                <FadeDate
                   value={shortDate(d)}
                   style={[styles.headDate, isToday ? styles.headDateToday : null]}
                 />
@@ -227,79 +300,81 @@ export default function WeekGrid({ week, events, weekLabel, onPressEvent, onSwip
               </View>
 
               <View style={styles.gridClip}>
-                <Animated.View style={[styles.gridSlide, { transform: [{ translateY }] }]}>
-                  <View style={styles.gridRow}>
-                    {week.map((d, idx) => {
-                      const list = events[d] ?? [];
-                      const isToday = d === today;
-                      return (
-                        <View
-                          key={d}
-                          style={[
-                            styles.dayCol,
-                            idx === 0 && styles.dayColFirst,
-                            // 今天那一列不再整列铺白底，靠上方表头高亮就够了
-                            isToday && styles.dayColToday,
-                          ]}
-                        >
-                          {Array.from({ length: HOURS }, (_, h) => (
-                            <View key={h} style={[styles.cell, { height: rowH }]} />
-                          ))}
-
-                          {isToday ? (
+                <Animated.View
+                  style={[styles.pages, { height: gridH * 3, top: -gridH, transform: [{ translateY: offset }] }]}
+                >
+                  {weeks.map((wk, pageIndex) => (
+                    <View key={wk.dates[0]} style={{ height: gridH }} pointerEvents={pageIndex === 1 ? 'auto' : 'none'}>
+                      <View style={styles.gridRow}>
+                        {wk.dates.map((d, idx) => {
+                          const list = events[d] ?? [];
+                          const isToday = d === today;
+                          return (
                             <View
-                              style={[styles.nowLine, { top: nowH * rowH }]}
-                              pointerEvents="none"
-                            />
-                          ) : null}
+                              key={d}
+                              style={[
+                                styles.dayCol,
+                                idx === 0 && styles.dayColFirst,
+                                // 今天那一列不再整列铺白底，靠上方表头高亮就够了
+                                isToday && styles.dayColToday,
+                              ]}
+                            >
+                              {Array.from({ length: HOURS }, (_, h) => (
+                                <View key={h} style={[styles.cell, { height: rowH }]} />
+                              ))}
 
-                          {list.map((e) => {
-                            const geom = blockGeom(e);
-                            if (!geom) return null;
-                            const c = colorOf(e);
-                            /** 矮块只放标题；够高了才加地点 */
-                            const twoLines = geom.height >= 26 && rowH >= 14;
-                            const showTitle = geom.height >= 14 && rowH >= 9;
+                              {/* TODO(下一版)：把已过去的时段压暗 / 当前时段高亮，
+                                  替代原来那条红线。见 docs/changes-2026-11-19.md */}
 
-                            return (
-                              <Pressable
-                                key={e.id}
-                                onPress={() => onPressEvent?.(e)}
-                                style={({ pressed }) => [
-                                  styles.block,
-                                  {
-                                    top: geom.top,
-                                    height: geom.height,
-                                    backgroundColor: c.bg,
-                                    opacity: pressed ? 0.7 : 1,
-                                  },
-                                ]}
-                              >
-                                {showTitle ? (
-                                  <View style={styles.blockInner}>
-                                    <Text
-                                      style={[styles.blockTitle, { color: c.fg }]}
-                                      numberOfLines={1}
-                                    >
-                                      {e.title}
-                                    </Text>
-                                    {twoLines && e.location ? (
-                                      <Text
-                                        style={[styles.blockMeta, { color: c.fg }]}
-                                        numberOfLines={1}
-                                      >
-                                        {e.location}
-                                      </Text>
+                              {list.map((e) => {
+                                const geom = blockGeom(e);
+                                if (!geom) return null;
+                                const c = colorOf(e);
+                                /** 矮块只放标题；够高了才加地点 */
+                                const twoLines = geom.height >= 26 && rowH >= 14;
+                                const showTitle = geom.height >= 14 && rowH >= 9;
+
+                                return (
+                                  <Pressable
+                                    key={e.id}
+                                    onPress={() => onPressEvent?.(e)}
+                                    style={({ pressed }) => [
+                                      styles.block,
+                                      {
+                                        top: geom.top,
+                                        height: geom.height,
+                                        backgroundColor: c.bg,
+                                        opacity: pressed ? 0.7 : 1,
+                                      },
+                                    ]}
+                                  >
+                                    {showTitle ? (
+                                      <View style={styles.blockInner}>
+                                        <Text
+                                          style={[styles.blockTitle, { color: c.fg }]}
+                                          numberOfLines={1}
+                                        >
+                                          {e.title}
+                                        </Text>
+                                        {twoLines && e.location ? (
+                                          <Text
+                                            style={[styles.blockMeta, { color: c.fg }]}
+                                            numberOfLines={1}
+                                          >
+                                            {e.location}
+                                          </Text>
+                                        ) : null}
+                                      </View>
                                     ) : null}
-                                  </View>
-                                ) : null}
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                      );
-                    })}
-                  </View>
+                                  </Pressable>
+                                );
+                              })}
+                            </View>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  ))}
                 </Animated.View>
               </View>
             </>
@@ -322,7 +397,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     textAlign: 'center',
     transform: [{ rotate: '-90deg' }],
-    width: 44,
+    width: 64,
   },
 
   topLabelWrap: { alignItems: 'center', marginBottom: 2 },
@@ -333,6 +408,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textAlign: 'center',
   },
+  thisWeek: { color: colors.primary, fontWeight: '600' },
+
+  /** 交叉淡入淡出用的容器：当前层撑开高度，旧层浮在上面 */
+  fadeBox: { position: 'relative', alignItems: 'center', justifyContent: 'center' },
+  fadeLayer: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, textAlign: 'center' },
+  fadeCenter: { textAlign: 'center' },
 
   main: { flex: 1 },
 
@@ -354,7 +435,7 @@ const styles = StyleSheet.create({
   /** 固定的时间刻度 */
   timeRail: { width: TIME_W },
   gridClip: { flex: 1, overflow: 'hidden' },
-  gridSlide: { flex: 1 },
+  pages: { position: 'absolute', left: 0, right: 0 },
   gridRow: { flex: 1, flexDirection: 'row' },
 
   timeText: { fontSize: 7, color: '#C2C2CC', textAlign: 'right', paddingRight: 3, marginTop: -3 },
@@ -364,16 +445,6 @@ const styles = StyleSheet.create({
   /** 留空：今天不再整列铺色，避免和表头高亮重复 */
   dayColToday: {},
   cell: { borderTopWidth: 1, borderTopColor: colors.grid },
-
-  nowLine: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: 1.5,
-    backgroundColor: '#EF4444',
-    opacity: 0.85,
-    zIndex: 3,
-  },
 
   block: {
     position: 'absolute',
