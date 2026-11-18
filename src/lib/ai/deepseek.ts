@@ -1,3 +1,5 @@
+import { File } from 'expo-file-system';
+
 import type { AIConfig } from '../../types';
 import {
   AIError,
@@ -34,6 +36,33 @@ function toApiMessages(messages: ChatMessage[]) {
     );
     return { role: m.role, content: parts };
   });
+}
+
+/**
+ * 手搓 multipart。
+ *
+ * 为什么要自己拼：录音结束后是本地文件 uri，而全局 FormData 是 React Native 的实现，
+ * 它的 part 只认 `{ uri, name, type }`；但 Expo 的 fetch 会把这个 FormData 再转成
+ * Uint8Array，转换器只认 Blob 或者带 `bytes()` 的对象，于是抛
+ * `Unsupported FormDataPart implementation`。
+ * 干脆绕开 FormData，按 multipart 格式自己拼字节，两边都不依赖。
+ */
+async function buildMultipartParts(uri: string): Promise<{ body: Uint8Array; contentType: string }> {
+  const bytes = new Uint8Array(await new File(uri).bytes());
+  const boundary = `----schedule-${Date.now().toString(36)}`;
+  const head = new TextEncoder().encode(
+    `--${boundary}\r\n` +
+      'Content-Disposition: form-data; name="file"; filename="speech.wav"\r\n' +
+      'Content-Type: audio/wav\r\n\r\n',
+  );
+  const tail = new TextEncoder().encode(`\r\n--${boundary}--\r\n`);
+
+  const body = new Uint8Array(head.length + bytes.length + tail.length);
+  body.set(head, 0);
+  body.set(bytes, head.length);
+  body.set(tail, head.length + bytes.length);
+
+  return { body, contentType: `multipart/form-data; boundary=${boundary}` };
 }
 
 /** 把 HTTP 状态码翻译成业务错误 */
@@ -131,23 +160,28 @@ class DeepSeekProvider implements AIProvider {
    * 限制：只吃 16-bit PCM WAV 或 Ogg Opus，≤8MiB，≤120 秒，非流式。
    */
   async asr(audio: AudioInput): Promise<string> {
-    const form = new FormData();
+    // Web 走标准 FormData（浏览器自己带 boundary）；原生自己拼 multipart
+    let body: FormData | Uint8Array;
+    let contentType: string | undefined;
+
     if (audio.kind === 'blob') {
+      const form = new FormData();
       form.append('file', audio.blob, 'speech.wav');
+      body = form;
     } else {
-      // React Native 的 FormData 支持 {uri,name,type}
-      form.append('file', {
-        uri: audio.uri,
-        name: 'speech.wav',
-        type: 'audio/wav',
-      } as unknown as Blob);
+      const parts = await buildMultipartParts(audio.uri);
+      body = parts.body;
+      contentType = parts.contentType;
     }
 
     return withTimeout(async (signal) => {
       const res = await fetch(`${this.base}/v1/tools/asr`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${this.key}` },
-        body: form,
+        headers: {
+          Authorization: `Bearer ${this.key}`,
+          ...(contentType ? { 'Content-Type': contentType } : {}),
+        },
+        body: body as BodyInit,
         signal,
       });
 
