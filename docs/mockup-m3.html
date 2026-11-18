@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>UI 稿 · Material 3 浅色</title>
+<style>
+  :root{
+    --primary:#4F46E5; --on-primary:#fff;
+    --primary-container:#E0E7FF; --on-primary-container:#312E81;
+    --surface:#FFFFFF; --surface-2:#F7F7FB; --surface-3:#EFEFF6;
+    --on-surface:#1B1B1F; --on-surface-variant:#5A5A66;
+    --outline:#E3E3EC;
+    --tertiary-container:#FDE8D7; --on-tertiary-container:#8A4B12;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#EDEDF3;color:var(--on-surface);
+       font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;}
+  .wrap{max-width:1320px;margin:0 auto;padding:28px 20px 60px}
+  h1{font-size:18px;margin:0 0 4px}
+  .sub{font-size:13px;color:#5A5A66;margin-bottom:26px}
+  .row{display:flex;gap:28px;flex-wrap:wrap}
+  .col{width:360px}
+  .cap{font-size:12px;color:#5A5A66;margin:0 0 10px;line-height:1.6}
+  .phone{width:360px;height:760px;background:var(--surface-2);border-radius:34px;
+         overflow:hidden;position:relative;box-shadow:0 12px 32px rgba(20,20,40,.10);
+         display:flex;flex-direction:column;border:1px solid #DFDFE8}
+  .status{height:30px;display:flex;align-items:center;justify-content:space-between;
+          padding:0 20px;font-size:11px;color:#6B6B78;flex:0 0 auto}
+  .topbar{padding:6px 20px 12px;flex:0 0 auto}
+  .weekline{display:flex;align-items:baseline;gap:8px}
+  .weeknum{font-size:24px;font-weight:600;letter-spacing:-.3px}
+  .weekrange{font-size:12px;color:var(--on-surface-variant)}
+  .chips{display:flex;gap:8px;margin-top:12px}
+  .chip{font-size:12px;padding:5px 11px;border-radius:99px;background:var(--surface);
+        border:1px solid var(--outline);color:#4A4A57}
+  .chip.on{background:var(--primary-container);border-color:transparent;color:var(--on-primary-container)}
+
+  /* grid */
+  .cal{flex:1;display:grid;grid-template-columns:40px repeat(7,1fr);
+       grid-template-rows:30px repeat(7,1fr);margin:0 10px;overflow:hidden}
+  .c{border-top:1px solid #EDEDF4;position:relative}
+  .hd{border-top:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+      font-size:11px;color:#8A8A97;gap:2px}
+  .hd b{font-size:13px;color:#3A3A45;font-weight:600}
+  .hd.today b{color:var(--primary)}
+  .hd.today::after{content:"";width:5px;height:5px;border-radius:9px;background:var(--primary)}
+  .tm{font-size:10px;color:#A5A5B2;text-align:right;padding:3px 6px 0 0;border-top:1px solid #EDEDF4}
+  .ev{position:absolute;left:2px;right:2px;border-radius:8px;padding:4px 5px;font-size:10px;
+      line-height:1.25;overflow:hidden}
+  .ev b{display:block;font-weight:600;font-size:10px}
+  .ev span{opacity:.75;font-size:9px}
+  .e1{background:#E0E7FF;color:#312E81}
+  .e2{background:#DCFCE7;color:#14532D}
+  .e3{background:#FEF3C7;color:#78350F}
+  .e4{background:#F3E8FF;color:#4C1D95}
+  .exam{background:#FEE2E2;color:#7F1D1D}
+  .nowline{position:absolute;left:0;right:0;height:2px;background:#EF4444;border-radius:2px;opacity:.7}
+
+  /* FAB */
+  .fab{position:absolute;left:50%;transform:translateX(-50%);bottom:26px;width:64px;height:64px;
+       border-radius:22px;background:var(--primary);color:#fff;display:flex;align-items:center;
+       justify-content:center;box-shadow:0 8px 20px rgba(79,70,229,.35);z-index:5}
+  .fab svg{width:26px;height:26px}
+  .fab-hint{position:absolute;bottom:8px;width:100%;text-align:center;font-size:10px;color:#8A8A97}
+
+  /* sheet */
+  .scrim{position:absolute;inset:0;background:rgba(20,20,35,.38);z-index:6}
+  .sheet{position:absolute;left:0;right:0;bottom:0;background:var(--surface);
+         border-radius:26px 26px 0 0;padding:10px 18px 22px;z-index:7;
+         box-shadow:0 -8px 28px rgba(20,20,40,.12)}
+  .handle{width:34px;height:4px;border-radius:9px;background:#DCDCE6;margin:0 auto 14px}
+  .sheet h3{font-size:16px;margin:0 0 4px;font-weight:600}
+  .sheet .hint{font-size:11px;color:#8A8A97;margin-bottom:16px}
+  .field{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #F0F0F6}
+  .field:last-of-type{border-bottom:0}
+  .ico{width:34px;height:34px;border-radius:11px;background:var(--surface-3);
+       display:flex;align-items:center;justify-content:center;font-size:15px}
+  .fl{flex:1}
+  .fl .k{font-size:10px;color:#9A9AA7;margin-bottom:1px}
+  .fl .v{font-size:14px}
+  .fl .v.ph{color:#B9B9C6}
+  .aux{display:flex;gap:12px;margin-top:18px}
+  .auxbtn{flex:1;display:flex;align-items:center;gap:9px;padding:11px 13px;border-radius:16px;
+          background:var(--primary-container);color:var(--on-primary-container);font-size:12.5px;font-weight:500}
+  .auxbtn.alt{background:var(--tertiary-container);color:var(--on-tertiary-container)}
+  .auxbtn .g{width:28px;height:28px;border-radius:10px;background:rgba(255,255,255,.55);
+             display:flex;align-items:center;justify-content:center;font-size:14px}
+  .save{margin-top:16px;height:48px;border-radius:16px;background:var(--primary);color:#fff;
+        display:flex;align-items:center;justify-content:center;font-size:14.5px;font-weight:600}
+
+  /* confirm cards */
+  .list{padding:8px 16px 0;flex:1;overflow:hidden}
+  .card{background:var(--surface);border-radius:18px;padding:14px;margin-bottom:12px;
+        box-shadow:0 1px 2px rgba(20,20,40,.05)}
+  .chead{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .kdot{width:8px;height:8px;border-radius:9px}
+  .ctitle{font-size:14px;font-weight:600;flex:1}
+  .conf{font-size:10px;padding:2px 7px;border-radius:99px;background:#ECFDF5;color:#047857}
+  .conf.m{background:#FFFBEB;color:#B45309}
+  .cmeta{font-size:12px;color:#5A5A66;line-height:1.7}
+  .ctorig{font-size:11px;color:#A5A5B2;margin-top:6px;padding-top:6px;border-top:1px dashed #ECECF3}
+  .redo{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--primary);
+        margin-top:8px;font-weight:500}
+  .bottom{position:absolute;left:0;right:0;bottom:0;padding:12px 16px 22px;
+          background:linear-gradient(to top,#F7F7FB 60%,rgba(247,247,251,0))}
+  .primarybtn{height:48px;border-radius:16px;background:var(--primary);color:#fff;
+              display:flex;align-items:center;justify-content:center;font-size:14.5px;font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Material 3 浅色 · 三屏</h1>
+  <div class="sub">主色 #4F46E5，底色 #F7F7FB，卡片纯白 + 18–26px 圆角，信息靠色块和留白分层，不靠边框。</div>
+
+  <div class="row">
+
+    <!-- 屏 1：主页 -->
+    <div class="col">
+      <p class="cap"><b>① 主页</b><br>周视图网格，顶部是周次和本周日期，底部中央是主按钮。课程是浅色块，考试是红块。</p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>▮▮▮ 87%</span></div>
+        <div class="topbar">
+          <div class="weekline"><span class="weeknum">第 12 周</span><span class="weekrange">11/17 – 11/23</span></div>
+          <div class="chips"><span class="chip on">周</span><span class="chip">日</span><span class="chip">列表</span>
+            <span style="flex:1"></span><span class="chip">＋</span></div>
+        </div>
+
+        <div class="cal">
+          <div class="c hd"></div>
+          <div class="c hd"><span>一</span><b>17</b></div>
+          <div class="c hd today"><span>二</span><b>18</b></div>
+          <div class="c hd"><span>三</span><b>19</b></div>
+          <div class="c hd"><span>四</span><b>20</b></div>
+          <div class="c hd"><span>五</span><b>21</b></div>
+          <div class="c hd"><span>六</span><b>22</b></div>
+          <div class="c hd"><span>日</span><b>23</b></div>
+
+          <div class="c tm">08</div>
+          <div class="c"><div class="ev e1" style="top:2px;height:38px"><b>高数</b><span>博五</span></div></div>
+          <div class="c"></div>
+          <div class="c"><div class="ev e1" style="top:2px;height:38px"><b>高数</b><span>博五</span></div></div>
+          <div class="c"></div>
+          <div class="c"><div class="ev e4" style="top:2px;height:38px"><b>大物</b><span>文科楼</span></div></div>
+          <div class="c"></div><div class="c"></div>
+
+          <div class="c tm">10</div>
+          <div class="c"></div>
+          <div class="c"><div class="ev e2" style="top:2px;height:38px"><b>线代</b><span>博三</span></div></div>
+          <div class="c"></div>
+          <div class="c"><div class="ev e2" style="top:2px;height:38px"><b>线代</b><span>博三</span></div></div>
+          <div class="c"></div><div class="c"></div><div class="c"></div>
+
+          <div class="c tm">14</div>
+          <div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div>
+          <div class="c"></div>
+          <div class="c"><div class="ev exam" style="top:0;height:52px"><b>高数考试</b><span>博五 B501</span></div></div>
+          <div class="c"></div>
+
+          <div class="c tm">16</div>
+          <div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div>
+          <div class="c"></div><div class="c"></div><div class="c"></div>
+
+          <div class="c tm">19</div>
+          <div class="c"></div>
+          <div class="c"><div class="ev e3" style="top:0;height:44px"><b>班会</b><span>待定</span></div></div>
+          <div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div>
+
+          <div class="c tm">21</div>
+          <div class="c"></div><div class="c"></div><div class="c"></div><div class="c"></div>
+          <div class="c"><div class="ev e3" style="top:0;height:30px"><b>作业截止</b></div></div>
+          <div class="c"></div><div class="c"></div>
+        </div>
+
+        <div class="fab">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+        </div>
+        <div class="fab-hint">点按手动添加 · 长按说话</div>
+      </div>
+    </div>
+
+    <!-- 屏 2：手动添加卡片 -->
+    <div class="col">
+      <p class="cap"><b>② 手动添加</b><br>点一下主按钮，从底部升起一张卡片。字段一行一个，下方两个辅助入口：图片和对话。</p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>▮▮▮ 87%</span></div>
+        <div class="scrim"></div>
+        <div class="sheet" style="height:560px">
+          <div class="handle"></div>
+          <h3>添加日程</h3>
+          <div class="hint">直接填，或者让下面两个按钮帮你填</div>
+
+          <div class="field">
+            <div class="ico">✎</div>
+            <div class="fl"><div class="k">标题</div><div class="v ph">要做什么</div></div>
+          </div>
+          <div class="field">
+            <div class="ico">◷</div>
+            <div class="fl"><div class="k">日期与时间</div><div class="v ph">选择日期时间</div></div>
+          </div>
+          <div class="field">
+            <div class="ico">◎</div>
+            <div class="fl"><div class="k">地点</div><div class="v ph">可选</div></div>
+          </div>
+          <div class="field">
+            <div class="ico">◈</div>
+            <div class="fl"><div class="k">类型</div><div class="v">课程 · 考试 · 作业 · 会议</div></div>
+          </div>
+
+          <div class="aux">
+            <div class="auxbtn"><div class="g">▣</div>从图片识别</div>
+            <div class="auxbtn alt"><div class="g">◉</div>从对话生成</div>
+          </div>
+
+          <div class="save">保存</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 屏 3：AI 确认 -->
+    <div class="col">
+      <p class="cap"><b>③ 确认卡片</b><br>AI 解析出的候选逐条列出，带置信度和原文出处。低置信度的用黄色标记。</p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>▮▮▮ 87%</span></div>
+        <div class="topbar" style="padding-bottom:6px">
+          <div class="weekline"><span class="weeknum" style="font-size:20px">识别到 3 条</span></div>
+          <div class="weekrange" style="margin-top:4px">来自 1 段消息 · 确认后加入日程</div>
+        </div>
+
+        <div class="list">
+          <div class="card">
+            <div class="chead"><div class="kdot" style="background:#EF4444"></div>
+              <div class="ctitle">高等数学（1）考试</div><div class="conf">96%</div></div>
+            <div class="cmeta">11/29 周六 14:00–16:00<br>博学楼 B501</div>
+            <div class="ctorig">原文：「11月29日（周六）下午2点高等数学（1）期末考试，地点博学楼B501」</div>
+            <div class="redo">↻ 让 AI 重说</div>
+          </div>
+
+          <div class="card">
+            <div class="chead"><div class="kdot" style="background:#F59E0B"></div>
+              <div class="ctitle">大作业提交截止</div><div class="conf">92%</div></div>
+            <div class="cmeta">11/21 周五 23:59</div>
+            <div class="ctorig">原文：「大作业提交截止11月21日23:59」</div>
+          </div>
+
+          <div class="card">
+            <div class="chead"><div class="kdot" style="background:#10B981"></div>
+              <div class="ctitle">班会</div><div class="conf m">88%</div></div>
+            <div class="cmeta">11/18 周二 19:00<br>地点未提到</div>
+            <div class="ctorig">原文：「下周二晚上7点开班会，记得来」</div>
+            <div class="redo">↻ 让 AI 重说</div>
+          </div>
+        </div>
+
+        <div class="bottom"><div class="primarybtn">全部加入日程</div></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>

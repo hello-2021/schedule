@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>日程翻译官 · 交互原型 v4</title>
+<style>
+  :root{
+    --primary:#4F46E5;
+    --primary-dim:#4338CA;
+    --primary-container:#E0E7FF;
+    --surface:#FFFFFF;
+    --surface-2:#F6F6FB;
+    --surface-3:#EEEEF6;
+    --on-surface:#1B1B1F;
+    --on-surface-2:#5A5A66;
+    --on-surface-3:#9A9AA7;
+    --outline:#E4E4EE;
+    --danger:#EF4444;
+    /* 展开用 ease-out：起步快、尾巴长；收起用 ease-in-out，更贴身 */
+    --ease-out:cubic-bezier(.22,1,.36,1);
+    --ease-in-out:cubic-bezier(.4,0,.2,1);
+    --dur-open:340ms;
+    --dur-close:240ms;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{
+    margin:0;background:#E9E9F0;color:var(--on-surface);
+    font-family:"PingFang SC","Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+    display:flex;flex-direction:column;align-items:center;padding:32px 16px 64px;
+  }
+  .caption{font-size:13px;color:#5A5A66;margin-bottom:18px;text-align:center;line-height:1.7;max-width:580px}
+  .caption b{color:#1B1B1F}
+
+  .phone{
+    position:relative;width:390px;height:844px;background:var(--surface-2);
+    border-radius:44px;overflow:hidden;border:1px solid #D8D8E2;
+    box-shadow:0 24px 60px rgba(20,20,40,.16), 0 2px 6px rgba(20,20,40,.05);
+    user-select:none;
+  }
+  .status{height:44px;display:flex;align-items:center;justify-content:space-between;
+    padding:0 26px;font-size:12px;font-weight:600;color:#3A3A45}
+  .notch{position:absolute;top:10px;left:50%;transform:translateX(-50%);
+    width:110px;height:26px;border-radius:16px;background:#1B1B1F;z-index:2}
+
+  .header{padding:4px 22px 10px}
+  .hrow{display:flex;align-items:baseline;gap:8px}
+  .hweek{font-size:25px;font-weight:600;letter-spacing:-.4px}
+  .hrange{font-size:12px;color:var(--on-surface-3)}
+  .chips{display:flex;gap:8px;margin-top:12px}
+  .chip{font-size:12px;padding:5px 12px;border-radius:99px;background:var(--surface);
+    border:1px solid var(--outline);color:#4A4A57;cursor:pointer}
+  .chip.on{background:var(--primary-container);border-color:transparent;color:#3730A3;font-weight:600}
+
+  .grid{position:relative;margin:2px 14px 0;display:grid;
+    grid-template-columns:34px repeat(7,1fr);grid-template-rows:26px repeat(12,44px)}
+  .cell{border-top:1px solid #EDEDF5;position:relative;min-width:0}
+  .cell.hd{border-top:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:1px;font-size:10px;color:#9A9AA7}
+  .cell.hd b{font-size:12.5px;color:#3A3A45;font-weight:600}
+  .cell.hd.today b{color:var(--primary)}
+  .cell.hd.today{position:relative}
+  .cell.hd.today::after{content:"";position:absolute;bottom:3px;width:4px;height:4px;
+    border-radius:9px;background:var(--primary)}
+  .cell.tm{border-top:1px solid #EDEDF5;font-size:10px;color:#B0B0BC;text-align:right;padding:2px 7px 0 0}
+  .ev{position:absolute;left:2px;right:2px;border-radius:9px;padding:4px 6px;font-size:9.5px;
+    line-height:1.25;overflow:hidden}
+  .ev b{display:block;font-size:10px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ev span{opacity:.72;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+  .e1{background:#E0E7FF;color:#312E81}
+  .e2{background:#DCFCE7;color:#14532D}
+  .e3{background:#FEF3C7;color:#78350F}
+  .e4{background:#F3E8FF;color:#4C1D95}
+  .e5{background:#FEE2E2;color:#7F1D1D}
+
+  .glow{position:absolute;right:20px;bottom:26px;width:64px;height:64px;border-radius:50%;
+    pointer-events:none;opacity:0;transform:scale(.6);z-index:3;
+    background:radial-gradient(circle, rgba(79,70,229,.42) 0%, rgba(79,70,229,.18) 45%, rgba(79,70,229,0) 70%);
+    transition:opacity 260ms var(--ease-out), transform 420ms var(--ease-out)}
+  .glow.on{opacity:1;transform:scale(4.2)}
+  .glow.pulse{animation:pulse 1.8s ease-in-out infinite}
+  @keyframes pulse{0%,100%{transform:scale(4.0);opacity:.85}50%{transform:scale(4.6);opacity:1}}
+
+  .fab{
+    position:absolute;right:20px;bottom:26px;width:60px;height:60px;border:0;padding:0;
+    border-radius:19px;background:var(--primary);color:#fff;z-index:4;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;
+    box-shadow:0 6px 16px rgba(79,70,229,.32), 0 1px 3px rgba(20,20,40,.12);
+    transition:transform 180ms var(--ease-out), box-shadow var(--dur-open) var(--ease-out), opacity 180ms var(--ease-out);
+  }
+  .fab:active{transform:scale(.94)}
+  .fab svg{width:24px;height:24px;transition:opacity 120ms linear, transform 200ms var(--ease-out)}
+  .fab.hide-icon svg{opacity:0;transform:scale(.6)}
+
+  .voice{position:absolute;right:20px;bottom:26px;width:60px;height:60px;border-radius:19px;
+    background:var(--primary);z-index:4;pointer-events:none;opacity:0;overflow:hidden;
+    display:flex;align-items:center;justify-content:center;
+    transition:width var(--dur-open) var(--ease-out), height var(--dur-open) var(--ease-out),
+               border-radius var(--dur-open) var(--ease-out), opacity 200ms var(--ease-out),
+               background 260ms var(--ease-out)}
+  .voice.on{opacity:1;width:350px;height:64px;border-radius:26px;padding:0 18px}
+  .voice.cancel{background:var(--danger)}
+  .v-inner{display:flex;align-items:center;gap:10px;width:100%;opacity:0;
+    transition:opacity 220ms var(--ease-out) 60ms}
+  .voice.on .v-inner{opacity:1}
+  .dot{width:7px;height:7px;border-radius:9px;background:#FCA5A5;flex:0 0 auto;
+    animation:blink 1.1s ease-in-out infinite}
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+  .wave{flex:1;height:22px;display:flex;align-items:center;gap:3px;overflow:hidden}
+  .wave i{display:block;width:3px;border-radius:3px;background:rgba(255,255,255,.85);
+    height:6px;animation:wave 1s ease-in-out infinite}
+  @keyframes wave{0%,100%{height:5px;opacity:.5}50%{height:19px;opacity:1}}
+  .vright{font-size:11.5px;color:rgba(255,255,255,.92);font-variant-numeric:tabular-nums;flex:0 0 auto}
+  .vhint{position:absolute;bottom:102px;right:20px;font-size:11.5px;color:var(--on-surface-2);
+    background:rgba(255,255,255,.92);padding:6px 12px;border-radius:99px;
+    box-shadow:0 2px 10px rgba(20,20,40,.08);opacity:0;transform:translateY(6px);
+    transition:opacity 200ms var(--ease-out), transform 240ms var(--ease-out);pointer-events:none;z-index:5}
+  .vhint.on{opacity:1;transform:translateY(0)}
+  .vhint.warn{color:#B91C1C}
+
+  .overlay{position:absolute;inset:0;background:rgba(18,18,30,.34);z-index:6;
+    opacity:0;pointer-events:none;transition:opacity 240ms var(--ease-out);
+    backdrop-filter:blur(1.5px)}
+  .overlay.on{opacity:1;pointer-events:auto}
+
+  /* ============ 卡片 ============ */
+  /* 底部锚定：高度变化时只有顶边移动，符合"上边框收下来"的直觉 */
+  .card{
+    position:absolute;left:18px;right:18px;bottom:96px;z-index:7;
+    background:var(--surface);border-radius:24px;padding:16px 18px 14px;
+    box-shadow:0 20px 52px rgba(20,20,40,.22), 0 2px 8px rgba(20,20,40,.06);
+    opacity:0;transform:translateY(22px) scale(.974);transform-origin:bottom center;
+    pointer-events:none;
+    transition:opacity 220ms var(--ease-out),
+               transform var(--dur-open) var(--ease-out);
+  }
+  .card.visible{opacity:1;transform:translateY(0) scale(1);pointer-events:auto}
+
+  /* 高度由 JS 写入；两个视图叠在同一位置，只做透明度交叉，不做位移 */
+  .card-body{
+    position:relative;
+    height:0;
+    transition:height var(--dur-open) var(--ease-out);
+    overflow:hidden;
+  }
+  .view{
+    position:absolute;top:0;left:0;right:0;
+    opacity:0;pointer-events:none;
+    /* 内容切换：只淡，不位移 */
+    transition:opacity 200ms var(--ease-out);
+  }
+  .view.on{opacity:1;pointer-events:auto}
+  /* 两个视图交替时，旧的后退、新的前进，用 60ms 的错峰避免重影 */
+  .view.leaving{transition:opacity 140ms var(--ease-in-out)}
+
+  .card h3{margin:0 0 2px;font-size:16.5px;font-weight:600;letter-spacing:-.2px}
+  .card .sub{font-size:11.5px;color:var(--on-surface-3);margin-bottom:10px}
+
+  .f{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #F2F2F8}
+  .f:last-of-type{border-bottom:0}
+  .fico{width:32px;height:32px;border-radius:10px;background:var(--surface-3);
+    display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+  .fico svg{width:15px;height:15px;stroke:#5A5A66;fill:none;stroke-width:1.6;
+    stroke-linecap:round;stroke-linejoin:round}
+  .fk{font-size:10px;color:var(--on-surface-3);margin-bottom:1px}
+  .fv{font-size:14px;color:var(--on-surface)}
+  .fv.ph{color:#BEBECB}
+  .aux{display:flex;gap:8px;margin-top:12px}
+  .auxbtn{flex:1;height:40px;border:1px solid var(--outline);background:var(--surface);
+    border-radius:12px;display:flex;align-items:center;justify-content:center;gap:6px;
+    font-size:12px;color:#3730A3;font-weight:500;cursor:pointer;
+    transition:background .16s var(--ease-out), transform .16s var(--ease-out)}
+  .auxbtn:active{background:var(--primary-container);transform:scale(.98)}
+  .auxbtn svg{width:14px;height:14px;stroke:var(--primary);fill:none;stroke-width:1.7;
+    stroke-linecap:round;stroke-linejoin:round}
+  .save{margin-top:10px;height:44px;border-radius:13px;background:var(--primary);color:#fff;
+    display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;
+    cursor:pointer;transition:transform .16s var(--ease-out), background .16s var(--ease-out)}
+  .save:active{transform:scale(.98);background:var(--primary-dim)}
+
+  .chat-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .chat-head h3{margin:0;flex:1;font-size:16.5px}
+  .back{width:28px;height:28px;border-radius:99px;background:var(--surface-3);
+    display:flex;align-items:center;justify-content:center;cursor:pointer;flex:0 0 auto}
+  .back svg{width:13px;height:13px;stroke:#5A5A66;fill:none;stroke-width:2.2;
+    stroke-linecap:round;stroke-linejoin:round}
+  .msgs{height:212px;overflow-y:auto;display:flex;flex-direction:column;gap:9px;
+    padding:2px 2px 8px;scrollbar-width:none}
+  .msgs::-webkit-scrollbar{display:none}
+  .bub{max-width:84%;font-size:13px;line-height:1.6;padding:9px 12px;border-radius:14px;word-break:break-word}
+  .bub.me{align-self:flex-end;background:var(--primary);color:#fff;border-bottom-right-radius:5px}
+  .bub.ai{align-self:flex-start;background:var(--surface-3);color:var(--on-surface);border-bottom-left-radius:5px}
+  .bub .sug{margin-top:8px;background:var(--surface);border-radius:11px;padding:9px 11px;
+    font-size:12px;color:var(--on-surface-2);line-height:1.6}
+  .bub .sug b{color:var(--on-surface);font-weight:600}
+  .bub .apply{margin-top:8px;height:32px;border-radius:9px;background:var(--primary-container);
+    color:#3730A3;font-size:12px;font-weight:600;display:flex;align-items:center;
+    justify-content:center;cursor:pointer}
+  .composer{display:flex;gap:8px;align-items:center;margin-top:8px;
+    border:1px solid var(--outline);border-radius:14px;padding:6px 6px 6px 14px}
+  .composer input{flex:1;border:0;outline:0;font-size:13.5px;background:transparent;
+    color:var(--on-surface);font-family:inherit}
+  .composer input::placeholder{color:#BEBECB}
+  .send{width:34px;height:34px;border-radius:10px;background:var(--primary);
+    display:flex;align-items:center;justify-content:center;cursor:pointer;
+    transition:transform .16s var(--ease-out)}
+  .send:active{transform:scale(.94)}
+  .send svg{width:15px;height:15px;stroke:#fff;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+
+  .sheet{position:absolute;left:0;right:0;bottom:0;height:58%;z-index:8;
+    background:var(--surface);border-radius:28px 28px 0 0;padding:10px 16px 0;
+    box-shadow:0 -12px 40px rgba(20,20,40,.18);
+    transform:translateY(102%);transition:transform 380ms var(--ease-out);
+    display:flex;flex-direction:column}
+  .sheet.on{transform:translateY(0)}
+  .grab{width:36px;height:4px;border-radius:9px;background:#DEDEE8;margin:0 auto 12px}
+  .sheet h3{margin:0 0 2px;font-size:17px;font-weight:600;letter-spacing:-.2px}
+  .sheet .sub{font-size:11.5px;color:var(--on-surface-3);margin-bottom:12px}
+  .slist{flex:1;overflow-y:auto;padding-bottom:8px;scrollbar-width:none}
+  .slist::-webkit-scrollbar{display:none}
+  .sc{background:var(--surface);border:1px solid #EFEFF6;border-radius:16px;padding:12px 13px;
+    margin-bottom:9px}
+  .shead{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+  .kdot{width:7px;height:7px;border-radius:9px;flex:0 0 auto}
+  .stitle{font-size:14px;font-weight:600;flex:1;letter-spacing:-.1px}
+  .conf{font-size:10px;padding:2px 7px;border-radius:99px;background:#ECFDF5;color:#047857;flex:0 0 auto}
+  .conf.m{background:#FFFBEB;color:#B45309}
+  .smeta{font-size:12px;color:var(--on-surface-2);line-height:1.65}
+  .sorig{font-size:10.5px;color:#B0B0BC;margin-top:6px;padding-top:6px;border-top:1px dashed #F0F0F6;
+    line-height:1.6}
+  .sbottom{padding:8px 0 26px;background:var(--surface)}
+  .gobtn{height:44px;border-radius:13px;background:var(--primary);color:#fff;
+    display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;
+    cursor:pointer;transition:transform .16s var(--ease-out)}
+  .gobtn:active{transform:scale(.985)}
+  .sheet-close{position:absolute;top:12px;right:16px;width:28px;height:28px;border-radius:99px;
+    background:var(--surface-3);display:flex;align-items:center;justify-content:center;
+    cursor:pointer;z-index:2}
+
+  .controls{margin-top:26px;display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:600px}
+  .controls button{font-size:12.5px;padding:9px 15px;border-radius:11px;border:1px solid #D8D8E2;
+    background:#fff;color:#3A3A45;cursor:pointer;transition:background .16s var(--ease-out)}
+  .controls button:hover{background:#F2F2F8}
+  .note{margin-top:14px;font-size:11.5px;color:#8A8A97;text-align:center;line-height:1.8;max-width:600px}
+  .note code{background:#fff;padding:1px 5px;border-radius:5px;font-size:11px}
+</style>
+</head>
+<body>
+
+<div class="caption">
+  <b>v4</b> — 卡片高度用 <code>height</code> 过渡，底部锚定、只有顶边移动；两个视图叠放，内容只做透明度交叉，不位移。<br>
+  切换状态机：<code>closed → form ⇄ chat</code>，每次切换只算一次目标高度。
+</div>
+
+<div class="phone" id="phone">
+  <div class="notch"></div>
+  <div class="status"><span>9:41</span><span>▪▪▪ 87%</span></div>
+
+  <div class="header">
+    <div class="hrow"><span class="hweek">第 12 周</span><span class="hrange">11/17 – 11/23</span></div>
+    <div class="chips"><span class="chip on">周</span><span class="chip">日</span><span class="chip">列表</span></div>
+  </div>
+
+  <div class="grid">
+    <div class="cell hd"></div>
+    <div class="cell hd"><span>一</span><b>17</b></div>
+    <div class="cell hd today"><span>二</span><b>18</b></div>
+    <div class="cell hd"><span>三</span><b>19</b></div>
+    <div class="cell hd"><span>四</span><b>20</b></div>
+    <div class="cell hd"><span>五</span><b>21</b></div>
+    <div class="cell hd"><span>六</span><b>22</b></div>
+    <div class="cell hd"><span>日</span><b>23</b></div>
+
+    <div class="cell tm">08</div>
+    <div class="cell"><div class="ev e1" style="top:3px;height:40px"><b>高数</b><span>博五</span></div></div>
+    <div class="cell"></div>
+    <div class="cell"><div class="ev e1" style="top:3px;height:40px"><b>高数</b><span>博五</span></div></div>
+    <div class="cell"></div>
+    <div class="cell"><div class="ev e4" style="top:3px;height:40px"><b>大物</b><span>文科楼</span></div></div>
+    <div class="cell"></div><div class="cell"></div>
+
+    <div class="cell tm">09</div>
+    <div class="cell"></div>
+    <div class="cell"><div class="ev e2" style="top:3px;height:40px"><b>线代</b><span>博三</span></div></div>
+    <div class="cell"></div>
+    <div class="cell"><div class="ev e2" style="top:3px;height:40px"><b>线代</b><span>博三</span></div></div>
+    <div class="cell"></div><div class="cell"></div><div class="cell"></div>
+
+    <div class="cell tm">10</div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+    <div class="cell tm">11</div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+    <div class="cell tm">12</div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+    <div class="cell tm">13</div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+
+    <div class="cell tm">14</div>
+    <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+    <div class="cell"><div class="ev e5" style="top:0;height:52px"><b>高数考试</b><span>博五 B501</span></div></div>
+    <div class="cell"></div>
+
+    <div class="cell tm">15</div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+    <div class="cell tm">16</div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+    <div class="cell tm">17</div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+
+    <div class="cell tm">18</div>
+    <div class="cell"></div>
+    <div class="cell"><div class="ev e3" style="top:0;height:44px"><b>班会</b><span>待定</span></div></div>
+    <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+
+    <div class="cell tm">19</div>
+    <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+    <div class="cell"><div class="ev e3" style="top:0;height:34px"><b>作业截止</b><span>23:59</span></div></div>
+    <div class="cell"></div><div class="cell"></div>
+  </div>
+
+  <div class="glow" id="glow"></div>
+
+  <button class="fab" id="fab" aria-label="添加日程">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+         stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+
+  <div class="voice" id="voice">
+    <div class="v-inner">
+      <span class="dot"></span>
+      <span class="wave" id="wave"></span>
+      <span class="vright" id="vtime">0.0"</span>
+    </div>
+  </div>
+  <div class="vhint" id="vhint">上滑取消</div>
+
+  <div class="overlay" id="overlay"></div>
+
+  <div class="card" id="card">
+    <div class="card-body" id="cardBody">
+
+      <div class="view" id="viewForm">
+        <h3>添加日程</h3>
+        <div class="sub">直接填，或让下面的入口帮你填</div>
+
+        <div class="f">
+          <div class="fico"><svg viewBox="0 0 24 24"><path d="M4 20h16M6 16l10-10 3 3-10 10H6v-3z"/></svg></div>
+          <div><div class="fk">标题</div><div class="fv ph">要做什么</div></div>
+        </div>
+        <div class="f">
+          <div class="fico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+          <div><div class="fk">日期与时间</div><div class="fv ph">选择</div></div>
+        </div>
+        <div class="f">
+          <div class="fico"><svg viewBox="0 0 24 24"><path d="M12 21s7-5.5 7-11a7 7 0 10-14 0c0 5.5 7 11 7 11z"/><circle cx="12" cy="10" r="2.4"/></svg></div>
+          <div><div class="fk">地点</div><div class="fv ph">可选</div></div>
+        </div>
+        <div class="f">
+          <div class="fico"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 12h6"/></svg></div>
+          <div><div class="fk">类型</div><div class="fv">课程</div></div>
+        </div>
+
+        <div class="aux">
+          <div class="auxbtn" id="fromImg">
+            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="8.5" cy="10" r="1.6"/><path d="M21 16l-5-5-6 6"/></svg>
+            图片识别
+          </div>
+          <div class="auxbtn" id="fromChat">
+            <svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 01-8 8H7l-4 3v-7a8 8 0 018-8h2a8 8 0 018 4z"/></svg>
+            对话生成
+          </div>
+        </div>
+
+        <div class="save" id="saveBtn">保存</div>
+      </div>
+
+      <div class="view" id="viewChat">
+        <div class="chat-head">
+          <div class="back" id="chatBack">
+            <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+          </div>
+          <h3>跟我说话就行</h3>
+        </div>
+        <div class="sub" style="margin-bottom:8px">一句描述，我帮你填好</div>
+
+        <div class="msgs" id="msgs">
+          <div class="bub ai">
+            比如：「下周三下午三点开组会，在博五 302」
+            <div class="sug">我会拆成 <b>标题 / 日期 / 时间 / 地点</b> 四项</div>
+          </div>
+        </div>
+
+        <div class="composer">
+          <input id="chatInput" placeholder="说点什么…" autocomplete="off">
+          <div class="send" id="sendBtn">
+            <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="sheet" id="sheet">
+    <div class="grab"></div>
+    <div class="sheet-close" id="sheetClose">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#5A5A66"
+           stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </div>
+    <h3>识别到 3 条</h3>
+    <div class="sub">来自 1 段语音 · 确认后加入日程</div>
+
+    <div class="slist">
+      <div class="sc">
+        <div class="shead"><span class="kdot" style="background:#EF4444"></span>
+          <span class="stitle">高等数学（1）考试</span><span class="conf">96%</span></div>
+        <div class="smeta">11/29 周六 14:00–16:00<br>博学楼 B501</div>
+        <div class="sorig">原文：「11月29日（周六）下午2点高等数学（1）期末考试，地点博学楼B501」</div>
+      </div>
+      <div class="sc">
+        <div class="shead"><span class="kdot" style="background:#F59E0B"></span>
+          <span class="stitle">大作业提交截止</span><span class="conf">92%</span></div>
+        <div class="smeta">11/21 周五 23:59</div>
+        <div class="sorig">原文：「大作业提交截止11月21日23:59」</div>
+      </div>
+      <div class="sc">
+        <div class="shead"><span class="kdot" style="background:#10B981"></span>
+          <span class="stitle">班会</span><span class="conf m">88%</span></div>
+        <div class="smeta">11/18 周二 19:00<br>地点未提到</div>
+        <div class="sorig">原文：「下周二晚上7点开班会，记得来」</div>
+      </div>
+    </div>
+
+    <div class="sbottom"><div class="gobtn" id="goBtn">全部加入日程</div></div>
+  </div>
+</div>
+
+<div class="controls">
+  <button data-act="card">打开卡片</button>
+  <button data-act="chat">切到对话</button>
+  <button data-act="voice">语音态</button>
+  <button data-act="sheet">结果</button>
+  <button data-act="reset">重置</button>
+</div>
+<div class="note">
+  切换时看卡片顶边：它应该平滑地收上去/放下来，文字原地淡入淡出，没有任何上浮或平移。
+</div>
+
+<script>
+(function(){
+  /* ===========================================================
+     状态机
+     closed ──open──> form ──toChat──> chat
+        ^              |  <──toForm──  |
+        └────close─────┴───────────────┘
+
+     原则：
+     1. 卡片高度是唯一的"形变源"，由 JS 测量目标视图后写入；
+     2. 视图切换只改 opacity，不做位移（位移会让人觉得"重新加载"）；
+     3. 进入动画（卡片从下往上）只在 closed → * 时播一次。
+  =========================================================== */
+
+  const el = {
+    fab: document.getElementById('fab'),
+    glow: document.getElementById('glow'),
+    voice: document.getElementById('voice'),
+    vhint: document.getElementById('vhint'),
+    overlay: document.getElementById('overlay'),
+    card: document.getElementById('card'),
+    cardBody: document.getElementById('cardBody'),
+    viewForm: document.getElementById('viewForm'),
+    viewChat: document.getElementById('viewChat'),
+    sheet: document.getElementById('sheet'),
+    vtime: document.getElementById('vtime'),
+    wave: document.getElementById('wave'),
+    msgs: document.getElementById('msgs'),
+    chatInput: document.getElementById('chatInput')
+  };
+
+  const HOLD_MS = 250;
+  const CANCEL_DY = -64;
+
+  const S = {
+    current: 'closed',          // closed | form | chat | sheet | recording
+    busy: false
+  };
+
+  const views = { form: el.viewForm, chat: el.viewChat };
+
+  // 测量某个视图的自然高度（它此时 absolute + opacity 0，仍可测量）
+  function measure(name){
+    const v = views[name];
+    if (!v) return 0;
+    return v.offsetHeight;
+  }
+
+  function setView(name){
+    Object.keys(views).forEach(k => {
+      const v = views[k];
+      if (k === name){
+        v.classList.add('on');
+        v.classList.remove('leaving');
+      } else if (v.classList.contains('on')){
+        v.classList.add('leaving');
+        v.classList.remove('on');
+      }
+    });
+  }
+
+  /* 核心：切换视图并让卡片高度过渡过去 */
+  function goView(name, animate){
+    const h = measure(name);
+
+    if (!animate){
+      el.cardBody.style.transition = 'none';
+      el.cardBody.style.height = h + 'px';
+      void el.cardBody.offsetHeight;         // 强制回流，让 transition 重新生效
+      el.cardBody.style.transition = '';
+      setView(name);
+      return;
+    }
+
+    el.cardBody.style.height = h + 'px';
+    setView(name);
+  }
+
+  function openCard(initialView){
+    if (S.current === 'form' || S.current === 'chat') {
+      if (S.current !== initialView) goView(initialView, true);
+      return;
+    }
+    S.current = initialView;
+    el.overlay.classList.add('on');
+    /* 先无动画地量好高度，再让卡片整体升起来，避免"边升边长"的怪动作 */
+    goView(initialView, false);
+    el.card.classList.add('visible');
+  }
+
+  function closeCard(){
+    el.card.classList.remove('visible');
+    el.overlay.classList.remove('on');
+    S.current = 'closed';
+    /* 等卡片落回去再清高度，避免下次打开时闪一下 */
+    setTimeout(() => { el.cardBody.style.height = '0px'; }, 260);
+  }
+
+  function openSheet(){
+    stopRecording();
+    el.overlay.classList.add('on');
+    el.sheet.classList.add('on');
+    S.current = 'sheet';
+  }
+  function closeSheet(){
+    el.sheet.classList.remove('on');
+    if (S.current === 'sheet') el.overlay.classList.remove('on');
+    S.current = 'closed';
+  }
+
+  /* ---------------- 录音 ---------------- */
+  let holdTimer = null, tickTimer = null, startY = 0, startedAt = 0;
+
+  for (let i = 0; i < 22; i++){
+    const b = document.createElement('i');
+    b.style.animationDelay = (i * 37 % 600) + 'ms';
+    b.style.animationDuration = (760 + (i * 53 % 380)) + 'ms';
+    el.wave.appendChild(b);
+  }
+
+  function enterRecording(){
+    if (S.current !== 'pressing') return;
+    S.current = 'recording';
+    el.voice.classList.add('on');
+    el.fab.classList.add('hide-icon');
+    el.glow.classList.add('on', 'pulse');
+    el.vhint.classList.add('on');
+    el.vhint.textContent = '上滑取消';
+    el.vhint.classList.remove('warn');
+    el.voice.classList.remove('cancel');
+    const t0 = Date.now();
+    tickTimer = setInterval(() => {
+      el.vtime.textContent = ((Date.now() - t0) / 1000).toFixed(1) + '"';
+    }, 100);
+  }
+
+  function stopRecording(){
+    clearTimeout(holdTimer); holdTimer = null;
+    clearInterval(tickTimer); tickTimer = null;
+    el.vtime.textContent = '0.0"';
+    el.voice.classList.remove('on', 'cancel');
+    el.fab.classList.remove('hide-icon');
+    el.glow.classList.remove('on', 'pulse');
+    el.vhint.classList.remove('on', 'warn');
+  }
+
+  function resetAll(){
+    el.card.classList.remove('visible');
+    el.sheet.classList.remove('on');
+    el.overlay.classList.remove('on');
+    stopRecording();
+    el.cardBody.style.height = '0px';
+    S.current = 'closed';
+  }
+
+  /* ---------------- FAB 手势 ---------------- */
+  el.fab.addEventListener('pointerdown', (e) => {
+    if (S.current === 'form' || S.current === 'chat' || S.current === 'sheet') return;
+    e.preventDefault();
+    el.fab.setPointerCapture(e.pointerId);
+    startedAt = Date.now(); startY = e.clientY;
+    S.current = 'pressing';
+    el.glow.classList.add('on');
+    holdTimer = setTimeout(enterRecording, HOLD_MS);
+  });
+
+  el.fab.addEventListener('pointermove', (e) => {
+    if (S.current !== 'recording') return;
+    const cancel = (e.clientY - startY) < CANCEL_DY;
+    el.voice.classList.toggle('cancel', cancel);
+    el.vhint.classList.toggle('warn', cancel);
+    el.vhint.textContent = cancel ? '松开取消' : '上滑取消';
+  });
+
+  el.fab.addEventListener('pointerup', (e) => {
+    clearTimeout(holdTimer); holdTimer = null;
+    const held = Date.now() - startedAt;
+    const cancel = (e.clientY - startY) < CANCEL_DY;
+
+    if (S.current === 'recording'){
+      clearInterval(tickTimer); tickTimer = null;
+      if (cancel){ stopRecording(); S.current = 'closed'; return; }
+      stopRecording();
+      openSheet();
+      return;
+    }
+    if (S.current === 'pressing' && held < HOLD_MS){
+      el.glow.classList.remove('on');
+      openCard('form');
+    }
+  });
+
+  el.fab.addEventListener('pointercancel', () => { stopRecording(); S.current = 'closed'; });
+
+  /* ---------------- 卡片内交互 ---------------- */
+  el.overlay.addEventListener('click', () => {
+    if (S.current === 'form' || S.current === 'chat') closeCard();
+    else if (S.current === 'sheet') closeSheet();
+  });
+
+  document.getElementById('saveBtn').addEventListener('click', closeCard);
+  document.getElementById('fromImg').addEventListener('click', () => {
+    closeCard(); setTimeout(openSheet, 220);
+  });
+  document.getElementById('fromChat').addEventListener('click', () => {
+    S.current = 'chat';
+    goView('chat', true);
+  });
+  document.getElementById('chatBack').addEventListener('click', () => {
+    S.current = 'form';
+    goView('form', true);
+  });
+  document.getElementById('sheetClose').addEventListener('click', closeSheet);
+  document.getElementById('goBtn').addEventListener('click', closeSheet);
+
+  /* ---------------- 对话 ---------------- */
+  function addBub(text, who, extra){
+    const d = document.createElement('div');
+    d.className = 'bub ' + who;
+    d.innerHTML = text + (extra || '');
+    el.msgs.appendChild(d);
+    el.msgs.scrollTop = el.msgs.scrollHeight;
+    return d;
+  }
+  function fillForm(title, time, place){
+    const fvs = el.viewForm.querySelectorAll('.fv');
+    [title, time, place].forEach((t, i) => {
+      if (fvs[i]) { fvs[i].textContent = t; fvs[i].classList.remove('ph'); }
+    });
+  }
+  function sendMsg(){
+    const v = el.chatInput.value.trim();
+    if (!v) return;
+    el.chatInput.value = '';
+    addBub(v, 'me');
+    setTimeout(() => {
+      const elb = addBub('收到，我拆成一条：', 'ai',
+        '<div class="sug">识别到：<b>组会</b> · 11/19 周三 15:00 · 博学楼 302</div>'
+        + '<div class="apply">填入卡片</div>');
+      const ap = elb.querySelector('.apply');
+      if (ap) ap.addEventListener('click', () => {
+        fillForm('组会', '11/19 周三 15:00', '博学楼 302');
+        S.current = 'form';
+        goView('form', true);
+      });
+    }, 360);
+  }
+  document.getElementById('sendBtn').addEventListener('click', sendMsg);
+  el.chatInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendMsg(); });
+
+  /* ---------------- 演示按钮 ---------------- */
+  document.querySelectorAll('.controls button').forEach(b => {
+    b.addEventListener('click', () => {
+      const act = b.dataset.act;
+      if (act === 'card'){ closeSheet(); openCard('form'); }
+      if (act === 'chat'){
+        if (S.current === 'closed') openCard('chat');
+        else { S.current = 'chat'; goView('chat', true); }
+      }
+      if (act === 'voice'){
+        resetAll();
+        S.current = 'pressing';
+        el.glow.classList.add('on');
+        setTimeout(enterRecording, 40);
+      }
+      if (act === 'sheet'){ closeCard(); setTimeout(openSheet, 240); }
+      if (act === 'reset') resetAll();
+    });
+  });
+
+  /* 首次打开时量一次，避免初始 0 高度 */
+  window.addEventListener('load', () => {
+    el.cardBody.style.height = '0px';
+  });
+})();
+</script>
+</body>
+</html>
