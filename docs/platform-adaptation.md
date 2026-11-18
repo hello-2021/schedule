@@ -40,15 +40,15 @@
 
 ```tsx
 const insets = useSafeAreaInsets();
-const bottomInset = insets.bottom + 26;   // 26 = 离开手势区
-const sideInset = 18;                     // 横向也往里收，避开圆角
+const bottomInset = insets.bottom + 20;   // 20 = 离开手势区，又不至于浮太高
+const sideInset = 20;                     // 横向也往里收，避开圆角
 ```
 
-- 加号 / 语音条：`right: insets.right + 18`，`bottom: insets.bottom + 26`
-- 齿轮：`left: insets.left + 18`，`bottom: insets.bottom + 26`
+- 加号 / 语音条：`right: insets.right + 20`，`bottom: insets.bottom + 20`
+- 齿轮：`left: insets.left + 20`，`bottom: insets.bottom + 20`
 - 顶部提示条：`top: insets.top + 46 + 6`（46 是周表头高度，提示条压在表头下方，不遮日期）
 
-`+26` 的依据：iOS 底部上滑手势的响应区大约从屏幕底边往上 24pt 起算，再叠上 34pt 的 Home 指示条，`insets.bottom + 26` 已经稳稳在安全侧。
+`+20` 的依据：iOS 底部上滑手势的响应区大约从屏幕底边往上 24pt 起算，再叠上 34pt 的 Home 指示条，`insets.bottom + 20` 在安全侧又不至于浮得太高（26 的实际手感偏高了 6pt）。
 
 ### 沿用这条规律的组件
 
