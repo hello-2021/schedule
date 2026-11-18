@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -11,8 +12,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { layout, colors, radius, spacing, typography } from '../theme/tokens';
+import { colors, radius, spacing, typography } from '../theme/tokens';
 import type { EventKind } from '../types';
 
 const KINDS: Array<{ key: EventKind; label: string; color: string }> = [
@@ -42,6 +44,7 @@ interface Props {
 }
 
 export default function AddCard({ visible, onClose, onSave, onPickImage, onChat }: Props) {
+  const insets = useSafeAreaInsets();
   const slide = useRef(new Animated.Value(0)).current;
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(dayjs().format('YYYY-MM-DD'));
@@ -85,12 +88,26 @@ export default function AddCard({ visible, onClose, onSave, onPickImage, onChat 
 
   return (
     <Modal transparent animationType="none" visible={visible} onRequestClose={onClose}>
-      <Pressable style={styles.scrim} onPress={onClose} />
-      <Animated.View
-        style={[styles.wrap, { transform: [{ translateY }], opacity }]}
-        pointerEvents="box-none"
-      >
-        <View style={styles.card}>
+      <View style={styles.fill}>
+        <Pressable style={styles.scrim} onPress={onClose} />
+        {/* 键盘弹起时整张卡片上移，不会被输入法压住 */}
+        <KeyboardAvoidingView
+          style={styles.kav}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          pointerEvents="box-none"
+        >
+          <Animated.View
+            style={[
+              styles.wrap,
+              {
+                marginBottom: insets.bottom + 10,
+                transform: [{ translateY }],
+                opacity,
+              },
+            ]}
+            pointerEvents="box-none"
+          >
+            <View style={styles.card}>
           <Text style={styles.title}>添加日程</Text>
           <Text style={styles.sub}>直接填，或让下面的入口帮你填</Text>
 
@@ -195,7 +212,9 @@ export default function AddCard({ visible, onClose, onSave, onPickImage, onChat 
             <Text style={styles.saveText}>保存</Text>
           </Pressable>
         </View>
-      </Animated.View>
+          </Animated.View>
+        </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }
@@ -209,13 +228,11 @@ const styles = StyleSheet.create({
     bottom: 0,
     backgroundColor: colors.scrim,
   },
+  fill: { flex: 1 },
+  kav: { flex: 1, justifyContent: 'flex-end' },
   wrap: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: layout.cardBottom,
     alignItems: 'center',
-    paddingHorizontal: 32,
+    paddingHorizontal: 20,
   },
   card: {
     width: '100%',

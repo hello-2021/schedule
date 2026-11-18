@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 
 import ConfirmModal from './ConfirmModal';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, eventColors, radius, spacing, typography } from '../theme/tokens';
 import type { EventKind, EventSource, ScheduleEvent } from '../types';
 
@@ -65,6 +66,7 @@ function kindColor(kind: EventKind) {
  * 所以内部维护 mounted + shown：event 变 null 时先播动画，播完再卸载。
  */
 export default function EventDetail({ event, onClose, onDelete }: Props) {
+  const insets = useSafeAreaInsets();
   const slide = useRef(new Animated.Value(0)).current;
   const [mounted, setMounted] = useState(false);
   const [shown, setShown] = useState<ScheduleEvent | null>(null);
@@ -158,7 +160,7 @@ export default function EventDetail({ event, onClose, onDelete }: Props) {
           ) : null}
         </ScrollView>
 
-        <View style={styles.bottom}>
+        <View style={[styles.bottom, { paddingBottom: insets.bottom + 12 }]}>
           <Pressable
             onPress={() => setConfirmOpen(true)}
             style={({ pressed }) => [styles.danger, pressed && styles.dangerPressed]}

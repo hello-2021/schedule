@@ -13,7 +13,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import AddCard, { type DraftEvent } from '../components/AddCard';
 import ConfirmModal from '../components/ConfirmModal';
@@ -56,6 +56,16 @@ export default function HomeScreen() {
 
   const cap = useMemo(() => deriveCapability(aiConfig), [aiConfig]);
   const voice = useVoice();
+  const insets = useSafeAreaInsets();
+
+  /**
+   * 底部控件的位置。
+   * 不放进 SafeAreaView：绝对定位的子元素在不同平台上对 padding 的解释不一致，
+   * 直接拿 insets 算坐标，屏幕底边到按钮的距离是个确定值。
+   * +26 是为了让 FAB 离开底部上滑手势的触发区（系统手势区约 24pt）。
+   */
+  const bottomInset = insets.bottom + 26;
+  const sideInset = 18;
 
   const [weekOffset, setWeekOffset] = useState(0);
   const [showAdd, setShowAdd] = useState(false);
@@ -225,6 +235,17 @@ export default function HomeScreen() {
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const holdRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pressAt = useRef(0);
+  /** 按下时按钮轻微收缩：给手指一个「被接收了」的反馈 */
+  const fabPress = useRef(new Animated.Value(0)).current;
+
+  const animatePress = (to: number) => {
+    Animated.timing(fabPress, {
+      toValue: to,
+      duration: to ? 120 : 180,
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  };
 
   const clearTick = () => {
     if (tickRef.current) {
@@ -294,6 +315,7 @@ export default function HomeScreen() {
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
         onPanResponderGrant: () => {
+          animatePress(1);
           pressAt.current = Date.now();
           holdRef.current = setTimeout(() => {
             void beginVoice();
@@ -306,6 +328,7 @@ export default function HomeScreen() {
           setCancelling(shouldCancel);
         },
         onPanResponderRelease: (_, g) => {
+          animatePress(0);
           if (holdRef.current) {
             clearTimeout(holdRef.current);
             holdRef.current = null;
@@ -320,6 +343,7 @@ export default function HomeScreen() {
           if (held < HOLD_MS) setShowAdd(true);
         },
         onPanResponderTerminate: () => {
+          animatePress(0);
           if (holdRef.current) {
             clearTimeout(holdRef.current);
             holdRef.current = null;
@@ -351,9 +375,25 @@ export default function HomeScreen() {
   }, []);
 
   return (
-    <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+    <View style={styles.root}>
+      <View style={[styles.gridArea, { paddingTop: insets.top }]}>
+        <WeekGrid
+          week={week}
+          events={byDate}
+          weekLabel={wn}
+          onSwipeWeek={swipeWeek}
+          onPressEvent={(e) => setSelected(e)}
+        />
+      </View>
+
+      {/* 提示条压在周表头下面，不再盖住「第 N 周」和日期 */}
       {toastOpen ? (
-        <Animated.View style={[styles.toast, { transform: [{ translateY: toastY }] }]}>
+        <Animated.View
+          style={[
+            styles.toast,
+            { top: insets.top + 46 + 6, transform: [{ translateY: toastY }] },
+          ]}
+        >
           <Text style={styles.toastText} numberOfLines={2}>
             请前往设置页面填写 API key 以开启 AI 功能
           </Text>
@@ -369,38 +409,50 @@ export default function HomeScreen() {
         </Animated.View>
       ) : null}
 
-      <WeekGrid
-        week={week}
-        events={byDate}
-        weekLabel={wn}
-        onSwipeWeek={swipeWeek}
-        onPressEvent={(e) => setSelected(e)}
-      />
-
       <Pressable
         onPress={() => router.push('/settings')}
-        style={({ pressed }) => [styles.settingsBtn, pressed && styles.settingsBtnPressed]}
-        hitSlop={10}
+        style={({ pressed }) => [
+          styles.settingsBtn,
+          { left: insets.left + sideInset, bottom: bottomInset },
+          pressed && styles.settingsBtnPressed,
+        ]}
+        hitSlop={12}
       >
         <Text style={styles.settingsIcon}>⚙</Text>
       </Pressable>
 
-      {/* 语音条：藏在按钮位置，录音时展开 */}
+      {/* 主按钮：点击 = 手动添加，按住 = 说话。
+          录音时不能卸载：卸载就等于丢掉 PanResponder，手指抬起的事件再也收不到，
+          会出现「松手不停」——所以只把它藏起来，让 VoiceBar 盖在上面。 */}
+      <Animated.View
+        style={[
+          styles.fabWrap,
+          { right: insets.right + sideInset, bottom: bottomInset },
+          recording || transcribing ? styles.fabHidden : null,
+          {
+            transform: [
+              { scale: fabPress.interpolate({ inputRange: [0, 1], outputRange: [1, 0.94] }) },
+            ],
+          },
+        ]}
+        {...fabPan.panHandlers}
+      >
+        <View style={styles.fab}>
+          <Text style={styles.fabIcon}>＋</Text>
+        </View>
+      </Animated.View>
+
+      {/* 语音条：从按钮的位置长出来 */}
       <VoiceBar
         visible={recording || transcribing}
         seconds={seconds}
+        level={voice.level}
+        hasMetering={voice.hasMetering}
         cancelling={cancelling}
         transcribing={transcribing}
+        right={insets.right + sideInset}
+        bottom={bottomInset}
       />
-
-      {/* 主按钮：点击 = 手动添加，按住 = 说话 */}
-      {!recording && !transcribing ? (
-        <Animated.View style={styles.fabWrap} {...fabPan.panHandlers}>
-          <View style={styles.fab}>
-            <Text style={styles.fabIcon}>＋</Text>
-          </View>
-        </Animated.View>
-      ) : null}
 
       <AddCard
         visible={showAdd}
@@ -453,18 +505,19 @@ export default function HomeScreen() {
           fn?.();
         }}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.surface2 },
+  /** 周表区域：只吃顶部安全区，底部留给悬浮控件 */
+  gridArea: { flex: 1 },
 
   toast: {
     position: 'absolute',
     left: 12,
     right: 12,
-    top: 6,
     zIndex: 20,
     flexDirection: 'row',
     alignItems: 'center',
@@ -499,8 +552,6 @@ const styles = StyleSheet.create({
 
   settingsBtn: {
     position: 'absolute',
-    left: 8,
-    bottom: 8,
     width: 32,
     height: 32,
     borderRadius: radius.md,
@@ -517,18 +568,18 @@ const styles = StyleSheet.create({
   /** 手势容器：和按钮同大小，避免 responder 抢到整屏 */
   fabWrap: {
     position: 'absolute',
-    right: 12,
-    bottom: 12,
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
   },
   fab: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 14,
     backgroundColor: 'rgba(79,70,229,0.45)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  fabIcon: { color: '#fff', fontSize: 17, lineHeight: 20, fontWeight: '400' },
+  fabIcon: { color: '#fff', fontSize: 19, lineHeight: 22, fontWeight: '400' },
+  /** 录音时按钮留在原地但不显示 */
+  fabHidden: { opacity: 0 },
 });

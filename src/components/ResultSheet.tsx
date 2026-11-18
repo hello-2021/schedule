@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 
 import type { Draft } from '../lib/fallback';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, eventColors, radius, spacing } from '../theme/tokens';
 
 interface Props {
@@ -38,6 +39,7 @@ const DOT: Record<string, string> = {
  * 只做三件事：看、删、确认。编辑放到下一版（点卡片进详情）。
  */
 export default function ResultSheet({ visible, drafts, onClose, onConfirm, onRemove }: Props) {
+  const insets = useSafeAreaInsets();
   const slide = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -104,7 +106,7 @@ export default function ResultSheet({ visible, drafts, onClose, onConfirm, onRem
           ))}
         </ScrollView>
 
-        <View style={styles.bottom}>
+        <View style={[styles.bottom, { paddingBottom: insets.bottom + 16 }]}>
           <Pressable
             onPress={() => onConfirm(drafts)}
             style={({ pressed }) => [styles.primary, pressed && styles.primaryPressed]}
