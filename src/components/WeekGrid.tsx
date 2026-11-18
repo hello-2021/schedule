@@ -1,5 +1,5 @@
 import dayjs from 'dayjs';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -55,6 +55,45 @@ export function colorOf(e: ScheduleEvent) {
   }
 }
 
+/**
+ * 内容换掉时淡入，而不是「先闪一下再变」。
+ *
+ * 关键在于换字和值置零发生在同一次提交里：新字第一帧就是 opacity 0，
+ * 所以看不到文字内容跳变，只看到它渐显。
+ */
+function FadeText({
+  value,
+  style,
+  numberOfLines = 1,
+}: {
+  value: string;
+  style?: object;
+  numberOfLines?: number;
+}) {
+  const opacity = useRef(new Animated.Value(1)).current;
+  const first = useRef(true);
+
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    opacity.setValue(0);
+    Animated.timing(opacity, {
+      toValue: 1,
+      duration: 260,
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
+      useNativeDriver: true,
+    }).start();
+  }, [value, opacity]);
+
+  return (
+    <Animated.Text style={[style, { opacity }]} numberOfLines={numberOfLines}>
+      {value}
+    </Animated.Text>
+  );
+}
+
 export default function WeekGrid({ week, events, weekLabel, onPressEvent, onSwipeWeek }: Props) {
   const { width } = useWindowDimensions();
   /** 窄屏：周数放到顶部一行，网格占满宽度 */
@@ -69,33 +108,11 @@ export default function WeekGrid({ week, events, weekLabel, onPressEvent, onSwip
 
   const gridHRef = useRef(0);
   const translateY = useRef(new Animated.Value(0)).current;
-  const labelFade = useRef(new Animated.Value(1)).current;
-  /** 只有月日会变，星期不动 */
-  const dateFade = useRef(new Animated.Value(1)).current;
 
   const onGridLayout = (e: LayoutChangeEvent) => {
     const h = e.nativeEvent.layout.height;
     gridHRef.current = h;
     setGridH(h);
-  };
-
-  const breath = () => {
-    labelFade.setValue(0.25);
-    dateFade.setValue(0.25);
-    Animated.parallel([
-      Animated.timing(labelFade, {
-        toValue: 1,
-        duration: 320,
-        easing: EASE_SOFT,
-        useNativeDriver: true,
-      }),
-      Animated.timing(dateFade, {
-        toValue: 1,
-        duration: 320,
-        easing: EASE_SOFT,
-        useNativeDriver: true,
-      }),
-    ]).start();
   };
 
   const settle = (dir: 1 | -1) => {
@@ -106,6 +123,8 @@ export default function WeekGrid({ week, events, weekLabel, onPressEvent, onSwip
       easing: EASE_SOFT,
       useNativeDriver: true,
     }).start(() => {
+      // 换数据和归位放在同一个回调里：新一周在屏幕外先落位，再滑进来，
+      // 中间不会出现「新数据停在旧位置」的那一帧。
       onSwipeWeek?.(dir);
       translateY.setValue(dir * H);
       Animated.timing(translateY, {
@@ -114,7 +133,6 @@ export default function WeekGrid({ week, events, weekLabel, onPressEvent, onSwip
         easing: EASE_SOFT,
         useNativeDriver: true,
       }).start();
-      breath();
     });
   };
 
@@ -164,10 +182,12 @@ export default function WeekGrid({ week, events, weekLabel, onPressEvent, onSwip
   return (
     <View style={[styles.root, isNarrow && styles.rootNarrow]} {...pan.panHandlers}>
       {isNarrow ? (
-        <Animated.Text style={[styles.topLabel, { opacity: labelFade }]}>{label}</Animated.Text>
+        <View style={styles.topLabelWrap}>
+          <FadeText value={label} style={styles.topLabel} />
+        </View>
       ) : (
         <View style={styles.sidebar}>
-          <Animated.Text style={[styles.sidebarText, { opacity: labelFade }]}>{label}</Animated.Text>
+          <FadeText value={label} style={styles.sidebarText} />
         </View>
       )}
 
@@ -183,103 +203,106 @@ export default function WeekGrid({ week, events, weekLabel, onPressEvent, onSwip
                 <Text style={[styles.headWeekday, isToday && styles.headWeekdayToday]}>
                   {weekday}
                 </Text>
-                <Animated.Text
-                  style={[
-                    styles.headDate,
-                    isToday && styles.headDateToday,
-                    { opacity: dateFade },
-                  ]}
-                >
-                  {shortDate(d)}
-                </Animated.Text>
+                <FadeText
+                  value={shortDate(d)}
+                  style={[styles.headDate, isToday ? styles.headDateToday : null]}
+                />
               </View>
             );
           })}
         </View>
 
-        <View style={styles.gridClip} onLayout={onGridLayout}>
+        <View style={styles.gridBody} onLayout={onGridLayout}>
           {gridH > 0 ? (
-            <Animated.View style={[styles.gridSlide, { transform: [{ translateY }] }]}>
-              <View style={styles.gridRow}>
-                <View style={{ width: TIME_W }}>
-                  {Array.from({ length: HOURS }, (_, h) => (
-                    <View key={h} style={{ height: rowH }}>
-                      {h % 3 === 0 && h !== 0 ? (
-                        <Text style={styles.timeText}>{String(h).padStart(2, '0')}</Text>
-                      ) : null}
-                    </View>
-                  ))}
-                </View>
-
-                {week.map((d, idx) => {
-                  const list = events[d] ?? [];
-                  const isToday = d === today;
-                  return (
-                    <View
-                      key={d}
-                      style={[
-                        styles.dayCol,
-                        idx === 0 && styles.dayColFirst,
-                        // 今天那一列不再整列铺白底，靠上方表头高亮就够了
-                        isToday && styles.dayColToday,
-                      ]}
-                    >
-                      {Array.from({ length: HOURS }, (_, h) => (
-                        <View key={h} style={[styles.cell, { height: rowH }]} />
-                      ))}
-
-                      {isToday ? (
-                        <View style={[styles.nowLine, { top: nowH * rowH }]} pointerEvents="none" />
-                      ) : null}
-
-                      {list.map((e) => {
-                        const geom = blockGeom(e);
-                        if (!geom) return null;
-                        const c = colorOf(e);
-                        /** 矮块只放标题；够高了才加地点 */
-                        const twoLines = geom.height >= 26 && rowH >= 14;
-                        const showTitle = geom.height >= 14 && rowH >= 9;
-
-                        return (
-                          <Pressable
-                            key={e.id}
-                            onPress={() => onPressEvent?.(e)}
-                            style={({ pressed }) => [
-                              styles.block,
-                              {
-                                top: geom.top,
-                                height: geom.height,
-                                backgroundColor: c.bg,
-                                opacity: pressed ? 0.7 : 1,
-                              },
-                            ]}
-                          >
-                            {showTitle ? (
-                              <View style={styles.blockInner}>
-                                <Text
-                                  style={[styles.blockTitle, { color: c.fg }]}
-                                  numberOfLines={1}
-                                >
-                                  {e.title}
-                                </Text>
-                                {twoLines && e.location ? (
-                                  <Text
-                                    style={[styles.blockMeta, { color: c.fg }]}
-                                    numberOfLines={1}
-                                  >
-                                    {e.location}
-                                  </Text>
-                                ) : null}
-                              </View>
-                            ) : null}
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                  );
-                })}
+            <>
+              {/* 时间标尺是固定的：它在每一次翻页里都不变，跟着页面滑就是多余的抖动 */}
+              <View style={styles.timeRail} pointerEvents="none">
+                {Array.from({ length: HOURS }, (_, h) => (
+                  <View key={h} style={{ height: rowH }}>
+                    {h % 3 === 0 && h !== 0 ? (
+                      <Text style={styles.timeText}>{String(h).padStart(2, '0')}</Text>
+                    ) : null}
+                  </View>
+                ))}
               </View>
-            </Animated.View>
+
+              <View style={styles.gridClip}>
+                <Animated.View style={[styles.gridSlide, { transform: [{ translateY }] }]}>
+                  <View style={styles.gridRow}>
+                    {week.map((d, idx) => {
+                      const list = events[d] ?? [];
+                      const isToday = d === today;
+                      return (
+                        <View
+                          key={d}
+                          style={[
+                            styles.dayCol,
+                            idx === 0 && styles.dayColFirst,
+                            // 今天那一列不再整列铺白底，靠上方表头高亮就够了
+                            isToday && styles.dayColToday,
+                          ]}
+                        >
+                          {Array.from({ length: HOURS }, (_, h) => (
+                            <View key={h} style={[styles.cell, { height: rowH }]} />
+                          ))}
+
+                          {isToday ? (
+                            <View
+                              style={[styles.nowLine, { top: nowH * rowH }]}
+                              pointerEvents="none"
+                            />
+                          ) : null}
+
+                          {list.map((e) => {
+                            const geom = blockGeom(e);
+                            if (!geom) return null;
+                            const c = colorOf(e);
+                            /** 矮块只放标题；够高了才加地点 */
+                            const twoLines = geom.height >= 26 && rowH >= 14;
+                            const showTitle = geom.height >= 14 && rowH >= 9;
+
+                            return (
+                              <Pressable
+                                key={e.id}
+                                onPress={() => onPressEvent?.(e)}
+                                style={({ pressed }) => [
+                                  styles.block,
+                                  {
+                                    top: geom.top,
+                                    height: geom.height,
+                                    backgroundColor: c.bg,
+                                    opacity: pressed ? 0.7 : 1,
+                                  },
+                                ]}
+                              >
+                                {showTitle ? (
+                                  <View style={styles.blockInner}>
+                                    <Text
+                                      style={[styles.blockTitle, { color: c.fg }]}
+                                      numberOfLines={1}
+                                    >
+                                      {e.title}
+                                    </Text>
+                                    {twoLines && e.location ? (
+                                      <Text
+                                        style={[styles.blockMeta, { color: c.fg }]}
+                                        numberOfLines={1}
+                                      >
+                                        {e.location}
+                                      </Text>
+                                    ) : null}
+                                  </View>
+                                ) : null}
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      );
+                    })}
+                  </View>
+                </Animated.View>
+              </View>
+            </>
           ) : null}
         </View>
       </View>
@@ -302,13 +325,13 @@ const styles = StyleSheet.create({
     width: 44,
   },
 
+  topLabelWrap: { alignItems: 'center', marginBottom: 2 },
   topLabel: {
     fontSize: 11,
     lineHeight: 16,
     color: colors.onSurface3,
     fontWeight: '600',
     textAlign: 'center',
-    marginBottom: 2,
   },
 
   main: { flex: 1 },
@@ -327,6 +350,9 @@ const styles = StyleSheet.create({
   headDate: { fontSize: 10, fontWeight: '600', color: '#3A3A45' },
   headDateToday: { color: colors.primary },
 
+  gridBody: { flex: 1, flexDirection: 'row' },
+  /** 固定的时间刻度 */
+  timeRail: { width: TIME_W },
   gridClip: { flex: 1, overflow: 'hidden' },
   gridSlide: { flex: 1 },
   gridRow: { flex: 1, flexDirection: 'row' },
