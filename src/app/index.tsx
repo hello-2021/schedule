@@ -592,7 +592,7 @@ const styles = StyleSheet.create({
     paddingRight: 6,
     paddingVertical: 8,
     borderRadius: radius.lg,
-    backgroundColor: 'rgba(27,27,31,0.9)',
+    backgroundColor: '#23232B',
     ...Platform.select({
       ios: {
         shadowColor: '#000',
@@ -623,7 +623,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.72)',
+    backgroundColor: '#FFFFFF',
     ...Platform.select({
       ios: {
         shadowColor: '#20203A',
@@ -638,7 +638,7 @@ const styles = StyleSheet.create({
   settingsBtnPressed: {
     opacity: interaction.pressOpacity,
     transform: [{ scale: interaction.pressScale }],
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: '#FFFFFF',
   },
 
   /** 手势容器：和按钮同大小，避免 responder 抢到整屏 */
@@ -651,7 +651,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 14,
-    backgroundColor: 'rgba(79,70,229,0.62)',
+    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
     ...Platform.select({
