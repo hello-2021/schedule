@@ -391,7 +391,7 @@ export default function HomeScreen() {
         <Animated.View
           style={[
             styles.toast,
-            { top: insets.top + 46 + 6, transform: [{ translateY: toastY }] },
+            { top: insets.top + 52 + 6, transform: [{ translateY: toastY }] },
           ]}
         >
           <Text style={styles.toastText} numberOfLines={2}>
