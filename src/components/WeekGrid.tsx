@@ -328,7 +328,21 @@ export default function WeekGrid({
   const hourCount = compact ? 18 : 24;
   const rowH = gridH > 0 ? gridH / hourCount : 0;
 
-  const label = current.label ? `第${current.label}周` : '';
+  /**
+   * 滑动一开始就把表头切到目标周（而不是滑到位才刷）。
+   * 存的是「内容快照」，且只在数据真的追上之后才清掉——
+   * 早清或存索引都会让表头变成「第47周 → 第48周 → 第47周」那种双闪。
+   */
+  const [pending, setPending] = useState<{ dates: string[]; label: string } | null>(null);
+  const shownDates = pending?.dates ?? current.dates;
+  const weekText = pending?.label ?? (current.label ? `第${current.label}周` : '');
+  const shownIsThisWeek = pending ? false : isThisWeek;
+
+  useEffect(() => {
+    if (!pending) return;
+    // 新一周的数据已经到位，快照和它一致，这时清掉不会有任何视觉变化
+    if (pending.dates.join('|') === current.dates.join('|')) setPending(null);
+  }, [pending, current.dates]);
 
   const gridHRef = useRef(0);
   const offset = useRef(new Animated.Value(0)).current;
@@ -353,6 +367,11 @@ export default function WeekGrid({
 
   const settle = (dir: 1 | -1, vy: number) => {
     const H = gridHRef.current || 0;
+    const target = weeks[1 + dir] ?? current;
+    setPending({
+      dates: target.dates,
+      label: target.label ? `第${target.label}周` : '',
+    });
     const speed = Math.min(1, Math.abs(vy) / 1.6);
     Animated.timing(offset, {
       toValue: -dir * H,
@@ -373,6 +392,7 @@ export default function WeekGrid({
   };
 
   const cancelWeek = () => {
+    setPending(null);
     Animated.timing(offset, {
       toValue: 0,
       duration: 320,
@@ -411,18 +431,18 @@ export default function WeekGrid({
     <View style={[styles.root, isNarrow && styles.rootNarrow]} {...pan.panHandlers}>
       {isNarrow ? (
         <View style={styles.topLabelWrap}>
-          <WeekLabel label={label} isCurrent={isThisWeek} style={styles.topLabel} />
+          <WeekLabel label={weekText} isCurrent={shownIsThisWeek} style={styles.topLabel} />
         </View>
       ) : (
         <View style={styles.sidebar}>
-          <WeekLabel label={label} isCurrent={isThisWeek} style={styles.sidebarText} />
+          <WeekLabel label={weekText} isCurrent={shownIsThisWeek} style={styles.sidebarText} />
         </View>
       )}
 
       <View style={styles.main}>
         <View style={[styles.headRow, { height: headH }]}>
           <View style={{ width: TIME_W }} />
-          {current.dates.map((d) => {
+          {shownDates.map((d) => {
             const isToday = d === today;
             const day = dayjs(d);
             const weekday = ['日', '一', '二', '三', '四', '五', '六'][day.day()];
