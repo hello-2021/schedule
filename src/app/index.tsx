@@ -66,7 +66,10 @@ export default function HomeScreen() {
    * 直接拿 insets 算坐标，屏幕底边到按钮的距离是个确定值。
    * +20 让按钮离开底部上滑手势区（系统手势区约 24pt），又不至于浮得太高。
    */
-  const bottomInset = insets.bottom + 20;
+  /** 底部栏：周视图在这里收住，不再顶到屏幕底边 */
+  const bottomBarH = insets.bottom + 54;
+  /** 控件在底部栏里的垂直位置 */
+  const bottomInset = insets.bottom + 5;
   const sideInset = 20;
 
   const [weekOffset, setWeekOffset] = useState(0);
@@ -218,48 +221,55 @@ export default function HomeScreen() {
 
   /* ---------------- 截图识别 ---------------- */
   /**
-   * 关掉添加卡片之后再弹系统的图片选择器。
+   * 系统相册必须等添加卡片真正退场之后再 present。
    *
-   * iOS 上 Modal 的 dismiss 是异步的：如果在同一个 tick 里先 setShowAdd(false)
-   * 又去 present 选择器，UIKit 会因为「已经有一个 presentation 在进行」直接拒绝，
-   * JS 这边既不会 resolve 也不会抛错——表现就是「点了没反应」。
-   * 所以留一段 dismissal 的时间，Android 上几乎可以立刻继续。
+   * 之前的做法是「关卡片 → 死等 320ms → 弹相册」，代价是点了之后要愣一下。
+   * 现在改成等 Modal 的 onDismiss（iOS 的退场完成回调）再弹，中间不留固定延迟；
+   * Android 没有 onDismiss，用一个短兜底定时器。
    */
-  const closeCardThen = async (action: () => Promise<void>) => {
-    setShowAdd(false);
-    await new Promise((resolve) => setTimeout(resolve, Platform.OS === 'ios' ? 320 : 60));
-    await action();
+  const pendingPick = useRef(false);
+
+  const runPickImage = async () => {
+    pendingPick.current = false;
+    try {
+      setPicking(false);
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.8,
+        base64: true,
+      });
+      if (res.canceled) return;
+      const asset = res.assets?.[0];
+      if (!asset?.base64) return;
+
+      const mime = asset.mimeType || 'image/jpeg';
+      const dataUrl = `data:${mime};base64,${asset.base64}`;
+
+      setBusy(true);
+      const ds = await parseImage(dataUrl, aiConfig, settings.courses);
+      setDrafts(ds);
+      setShowResult(true);
+    } catch (e) {
+      handleError(e);
+    } finally {
+      setBusy(false);
+      setPicking(false);
+    }
   };
 
-  const pickImage = async () => {
+  const pickImage = () => {
     if (!requireKey()) return;
+    pendingPick.current = true;
     setPicking(true);
-    await closeCardThen(async () => {
-      setPicking(false);
-      try {
-        const res = await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ['images'],
-          quality: 0.8,
-          base64: true,
-        });
-        if (res.canceled) return;
-        const asset = res.assets?.[0];
-        if (!asset?.base64) return;
+    setShowAdd(false);
+    // 兜底：万一 onDismiss 没来（Android / 取消退场），也别把用户卡在那
+    setTimeout(() => {
+      if (pendingPick.current) void runPickImage();
+    }, Platform.OS === 'ios' ? 600 : 120);
+  };
 
-        const mime = asset.mimeType || 'image/jpeg';
-        const dataUrl = `data:${mime};base64,${asset.base64}`;
-
-        setBusy(true);
-        const ds = await parseImage(dataUrl, aiConfig, settings.courses);
-        setDrafts(ds);
-        setShowResult(true);
-      } catch (e) {
-        handleError(e);
-      } finally {
-        setBusy(false);
-        setPicking(false);
-      }
-    });
+  const onCardDismiss = () => {
+    if (pendingPick.current) void runPickImage();
   };
 
   /* ---------------- 一句话 ---------------- */
@@ -433,7 +443,7 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.root}>
-      <View style={[styles.gridArea, { paddingTop: insets.top }]}>
+      <View style={[styles.gridArea, { paddingTop: insets.top, paddingBottom: bottomBarH }]}>
         <WeekGrid
           weeks={weeks}
           events={byDate}
@@ -442,6 +452,9 @@ export default function HomeScreen() {
           onPressEvent={(e) => setSelected(e)}
         />
       </View>
+
+      {/* 底部栏：和顶部日期栏呼应，给周视图一个明确的收口 */}
+      <View style={[styles.bottomBar, { height: bottomBarH }]} pointerEvents="none" />
 
       {/* 提示条压在周表头下面，不再盖住「第 N 周」和日期 */}
       {toastOpen ? (
@@ -492,7 +505,9 @@ export default function HomeScreen() {
       </Animated.View>
 
       {/* 不在本周时，正下方浮出「回到本周」 */}
-      {!isThisWeek ? <BackToNow bottom={bottomInset} onPress={() => setWeekOffset(0)} /> : null}
+      {!isThisWeek ? (
+        <BackToNow bottom={insets.bottom + 16} onPress={() => setWeekOffset(0)} />
+      ) : null}
 
       {/* 主按钮：点击 = 手动添加，按住 = 说话。
           录音时不能卸载：卸载就等于丢掉 PanResponder，手指抬起的事件再也收不到，
@@ -532,6 +547,7 @@ export default function HomeScreen() {
         onClose={() => setShowAdd(false)}
         onSave={save}
         onPickImage={pickImage}
+        onDismiss={onCardDismiss}
         onChat={() => {
           if (!requireKey()) return;
           // 同理：等卡片 dismiss 完再弹下一个 Modal
@@ -616,6 +632,15 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.surface2 },
   /** 周表区域：只吃顶部安全区，底部留给悬浮控件 */
   gridArea: { flex: 1 },
+  bottomBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: colors.surface,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.outline,
+  },
 
   toast: {
     position: 'absolute',

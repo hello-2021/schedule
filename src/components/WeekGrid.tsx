@@ -3,7 +3,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
-  GestureResponderEvent,
   LayoutChangeEvent,
   PanResponder,
   Pressable,
@@ -14,26 +13,22 @@ import {
 } from 'react-native';
 
 import { minutesBetween, shortDate } from '../lib/date';
-import { colors, eventColors, layout, motion, radius } from '../theme/tokens';
+import { colors, eventColors, layout, radius } from '../theme/tokens';
 import type { ScheduleEvent } from '../types';
 
 const SIDEBAR_W = layout.sidebarWidth;
 const TIME_W = 18;
 
 /** 拖动超过这个距离才触发换周 */
-const COMMIT_DY = 56;
-/** 放大状态下，越过边缘多少像素才换周 */
-const EDGE_COMMIT = 84;
-/** 越界时的阻尼：拖 3px 只走 1px */
-const EDGE_RESIST = 3;
+const COMMIT_DY = 52;
 
-/** 换周：两端更慢、最高速更低（用统一的 move 曲线） */
-const EASE_WEEK = Easing.bezier(...motion.move);
-/** 回弹 */
-const EASE_BACK = Easing.bezier(0.32, 0.72, 0.3, 1);
-
-const ZOOM_MIN = 1;
-const ZOOM_MAX = 2.4;
+/**
+ * 换周：慢起 → 中段平滑加速 → 长尾收住，不回弹也不突兀。
+ * 之前用的 (0.32,0.72,…) 起步太猛，所以你会觉得「一下就过去了」。
+ */
+const EASE_WEEK = Easing.bezier(0.42, 0, 0.2, 1);
+const DUR_WEEK = 420;
+const DUR_BACK = 300;
 
 export interface WeekPage {
   dates: string[];
@@ -41,10 +36,7 @@ export interface WeekPage {
 }
 
 interface Props {
-  /**
-   * 上一周 / 当前周 / 下一周，三屏常驻。
-   * 三屏都提前画好，滑动时露出来的是已经存在的表，不会出现「滑完才画线」的闪。
-   */
+  /** 上一周 / 当前周 / 下一周，三屏常驻，滑到哪都是画好的表 */
   weeks: WeekPage[];
   events: Record<string, ScheduleEvent[]>;
   /** 当前这周就是本周：周数后面挂「（本周）」 */
@@ -93,13 +85,13 @@ function useCrossFade(key: string) {
     Animated.parallel([
       Animated.timing(inOp, {
         toValue: 1,
-        duration: 320,
+        duration: 360,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.timing(outOp, {
         toValue: 0,
-        duration: 240,
+        duration: 260,
         easing: Easing.out(Easing.quad),
         useNativeDriver: true,
       }),
@@ -164,27 +156,15 @@ function WeekLabel({
   );
 }
 
-function twoFingerDistance(evt: GestureResponderEvent): number {
-  const t = evt.nativeEvent.touches;
-  if (!t || t.length < 2) return 0;
-  const dx = t[0].pageX - t[1].pageX;
-  const dy = t[0].pageY - t[1].pageY;
-  return Math.sqrt(dx * dx + dy * dy);
-}
-
 export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSwipeWeek }: Props) {
-  const { width, height } = useWindowDimensions();
-  /** 窄屏：周数放到顶部一行，网格占满宽度 */
+  const { width } = useWindowDimensions();
   const isNarrow = width < 480;
 
   const [gridH, setGridH] = useState(0);
   const today = dayjs().format('YYYY-MM-DD');
   const current = weeks[1];
 
-  /**
-   * 横屏等扁平场景：24 行均分后每行不到 16pt，字根本放不下。
-   * 这时只画 06:00–24:00（18 行），午夜前后真的有事再回退成 24 行。
-   */
+  /** 扁平场景（横屏）只画 06:00–24:00；午夜前后真有事再回退 24 行 */
   const hasEarlyEvent = useMemo(
     () =>
       weeks.some((w) =>
@@ -197,55 +177,29 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
   const compact = gridH > 0 && gridH / 24 < 16 && !hasEarlyEvent;
   const startHour = compact ? 6 : 0;
   const hourCount = compact ? 18 : 24;
-  const baseRowH = gridH > 0 ? gridH / hourCount : 0;
+  const rowH = gridH > 0 ? gridH / hourCount : 0;
 
   /**
-   * 换周过程中表头显示的是「目标周」。
-   * 否则会这样：表格已经滑到下一周了，表头还写着上周的日期，等数据提交才跳一下。
+   * 换周过程中表头立刻切到目标周，否则表格滑完了表头才跳一下。
+   * 「本周」标记要跟着预览周走，不然预览时（本周）会挂到下一周上、
+   * 提交后再变一次——那就是「周数刷新两次」。
    */
   const [preview, setPreview] = useState(0);
+  const shown = weeks[1 + preview] ?? current;
+  const shownIsThisWeek = isThisWeek && preview === 0;
+  const label = shown.label ? `第${shown.label}周` : '';
 
   const gridHRef = useRef(0);
-  const baseRowHRef = useRef(0);
-  baseRowHRef.current = baseRowH;
-
-  /** 缩放倍率：双指上下捏合改变每小时的高度 */
-  const [zoom, setZoom] = useState(1);
-  const zoomRef = useRef(1);
-  zoomRef.current = zoom;
-
-  const rowH = baseRowH * zoom;
-  const contentH = rowH * hourCount;
-  const maxScroll = Math.max(0, contentH - gridH);
-  const canScroll = maxScroll > 1;
-
   const offset = useRef(new Animated.Value(0)).current;
-  const scrollY = useRef(new Animated.Value(0)).current;
-  const scrollRef = useRef(0);
   const pendingReset = useRef(false);
-
-  /** 捏合起点 */
-  const pinch = useRef({ dist: 0, zoom: 1, active: false });
-  /** 越界量（放大态下拖动超过上下边缘的部分） */
-  const edge = useRef(0);
 
   useLayoutEffect(() => {
     if (pendingReset.current) {
       pendingReset.current = false;
       offset.setValue(0);
     }
-    // 数据已经换过来了，表头的预览状态可以清掉（内容不变，不会跳）
     setPreview(0);
   }, [weeks, offset]);
-
-  /** 缩放后把滚动位置夹回合法区间 */
-  useEffect(() => {
-    const next = Math.min(scrollRef.current, Math.max(0, maxScroll));
-    if (next !== scrollRef.current) {
-      scrollRef.current = next;
-      scrollY.setValue(next);
-    }
-  }, [maxScroll, scrollY]);
 
   const onGridLayout = (e: LayoutChangeEvent) => {
     const h = e.nativeEvent.layout.height;
@@ -258,9 +212,9 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
     setPreview(dir);
     Animated.timing(offset, {
       toValue: -dir * H,
-      duration: 340,
+      duration: DUR_WEEK,
       easing: EASE_WEEK,
-      // 不用 native driver：换周时「数据切换」和「位移归零」必须落在同一批提交里
+      // JS 驱动：数据切换和归零要落在同一批提交里，否则会闪一帧隔壁周
       useNativeDriver: false,
     }).start(() => {
       pendingReset.current = true;
@@ -278,19 +232,8 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
     setPreview(0);
     Animated.timing(offset, {
       toValue: 0,
-      duration: 260,
-      easing: EASE_BACK,
-      useNativeDriver: false,
-    }).start();
-  };
-
-  const glideScroll = (to: number) => {
-    const clamped = Math.max(0, Math.min(maxScroll, to));
-    scrollRef.current = clamped;
-    Animated.timing(scrollY, {
-      toValue: clamped,
-      duration: 280,
-      easing: EASE_BACK,
+      duration: DUR_BACK,
+      easing: EASE_WEEK,
       useNativeDriver: false,
     }).start();
   };
@@ -298,90 +241,21 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
   const pan = useMemo(
     () =>
       PanResponder.create({
-        onMoveShouldSetPanResponder: (evt, g) => {
-          if (evt.nativeEvent.touches?.length >= 2) return true;
-          return Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2;
-        },
-        onPanResponderGrant: (evt) => {
-          edge.current = 0;
-          const d = twoFingerDistance(evt);
-          if (d > 0) {
-            pinch.current = { dist: d, zoom: zoomRef.current, active: true };
-          }
-        },
-        onPanResponderMove: (evt, g) => {
-          // 双指：缩放时间轴
-          const d = twoFingerDistance(evt);
-          if (d > 0) {
-            if (!pinch.current.active) {
-              pinch.current = { dist: d, zoom: zoomRef.current, active: true };
-              return;
-            }
-            const ratio = d / pinch.current.dist;
-            const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, pinch.current.zoom * ratio));
-            setZoom(next);
-            return;
-          }
-          pinch.current.active = false;
-
-          if (canScroll) {
-            // 单指：先滚时间轴，滚到头再拉出下一周
-            let next = scrollRef.current - g.dy;
-            if (next < 0) {
-              const over = -next;
-              edge.current = -over; // 负数 = 拉上一周
-              scrollY.setValue(Math.max(-40, -over / EDGE_RESIST));
-              scrollRef.current = 0;
-              return;
-            }
-            if (next > maxScroll) {
-              const over = next - maxScroll;
-              edge.current = over;
-              scrollY.setValue(maxScroll + Math.min(40, over / EDGE_RESIST));
-              scrollRef.current = maxScroll;
-              return;
-            }
-            edge.current = 0;
-            scrollRef.current = next;
-            scrollY.setValue(next);
-            return;
-          }
-
-          // 没放大：整页跟着手指走，露出上下相邻周
-          edge.current = 0;
-          offset.setValue(g.dy * 0.75);
+        onMoveShouldSetPanResponder: (_, g) =>
+          Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
+        onPanResponderMove: (_, g) => {
+          // 1:1 跟手；加阻尼会让人觉得「拖不动」
+          offset.setValue(g.dy);
         },
         onPanResponderRelease: (_, g) => {
-          pinch.current.active = false;
-
-          if (canScroll) {
-            if (edge.current > EDGE_COMMIT) {
-              glideScroll(maxScroll);
-              scrollRef.current = 0;
-              scrollY.setValue(0);
-              settle(1);
-              return;
-            }
-            if (edge.current < -EDGE_COMMIT) {
-              glideScroll(0);
-              settle(-1);
-              return;
-            }
-            glideScroll(Math.max(0, Math.min(maxScroll, scrollRef.current)));
-            return;
-          }
-
           if (g.dy < -COMMIT_DY) settle(1);
           else if (g.dy > COMMIT_DY) settle(-1);
           else cancelWeek();
         },
-        onPanResponderTerminate: () => {
-          pinch.current.active = false;
-          cancelWeek();
-        },
+        onPanResponderTerminate: cancelWeek,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canScroll, maxScroll],
+    [],
   );
 
   const blockGeom = (e: ScheduleEvent) => {
@@ -395,27 +269,22 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
     const rawTop = (hh - startHour + mm / 60) * rowH + 1;
     const mins = e.endTime ? minutesBetween(e.startTime, e.endTime) : 60;
     const rawHeight = (mins / 60) * rowH - 1;
-
-    // 超出可视窗口的事件裁到边上，至少留一点可见
     const top = Math.max(0, Math.min(totalH - 8, rawTop));
     const height = Math.max(6, Math.min(rawHeight, totalH - top));
     return { top, height };
   };
 
   const headH = isNarrow ? 34 : layout.headerHeight;
-  const shown = weeks[1 + preview] ?? current;
-  const label = shown.label ? `第${shown.label}周` : '';
-  const scrollNeg = Animated.multiply(scrollY, -1);
 
   return (
     <View style={[styles.root, isNarrow && styles.rootNarrow]} {...pan.panHandlers}>
       {isNarrow ? (
         <View style={styles.topLabelWrap}>
-          <WeekLabel label={label} isCurrent={isThisWeek} style={styles.topLabel} />
+          <WeekLabel label={label} isCurrent={shownIsThisWeek} style={styles.topLabel} />
         </View>
       ) : (
         <View style={styles.sidebar}>
-          <WeekLabel label={label} isCurrent={isThisWeek} style={styles.sidebarText} />
+          <WeekLabel label={label} isCurrent={shownIsThisWeek} style={styles.sidebarText} />
         </View>
       )}
 
@@ -443,11 +312,7 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
         <View style={styles.gridBody} onLayout={onGridLayout}>
           {gridH > 0 ? (
             <>
-              {/* 时间标尺只跟随纵向滚动，不跟随换周 */}
-              <Animated.View
-                style={[styles.timeRail, { transform: [{ translateY: scrollNeg }] }]}
-                pointerEvents="none"
-              >
+              <View style={styles.timeRail} pointerEvents="none">
                 {Array.from({ length: hourCount }, (_, i) => {
                   const h = startHour + i;
                   return (
@@ -458,17 +323,15 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
                     </View>
                   );
                 })}
-              </Animated.View>
+              </View>
 
               <View style={styles.gridClip}>
                 <Animated.View
+                  shouldRasterizeIOS
+                  renderToHardwareTextureAndroid
                   style={[
                     styles.pages,
-                    {
-                      height: gridH * 3,
-                      top: -gridH,
-                      transform: [{ translateY: Animated.add(offset, scrollNeg) }],
-                    },
+                    { height: gridH * 3, top: -gridH, transform: [{ translateY: offset }] },
                   ]}
                 >
                   {weeks.map((wk, pageIndex) => (
@@ -477,23 +340,18 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
                       style={{ height: gridH }}
                       pointerEvents={pageIndex === 1 ? 'auto' : 'none'}
                     >
+                      {/* 横线整宽画一次，不再每列每格都画：168 个格子 → 24 条线 */}
+                      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+                        {Array.from({ length: hourCount }, (_, h) => (
+                          <View key={h} style={[styles.hLine, { height: rowH }]} />
+                        ))}
+                      </View>
+
                       <View style={styles.gridRow}>
                         {wk.dates.map((d, idx) => {
                           const list = events[d] ?? [];
-                          const isToday = d === today;
                           return (
-                            <View
-                              key={d}
-                              style={[
-                                styles.dayCol,
-                                idx === 0 && styles.dayColFirst,
-                                isToday && styles.dayColToday,
-                              ]}
-                            >
-                              {Array.from({ length: hourCount }, (_, h) => (
-                                <View key={h} style={[styles.cell, { height: rowH }]} />
-                              ))}
-
+                            <View key={d} style={[styles.dayCol, idx > 0 && styles.dayColBorder]}>
                               {list.map((e) => {
                                 const geom = blockGeom(e);
                                 if (!geom) return null;
@@ -543,22 +401,6 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
                     </View>
                   ))}
                 </Animated.View>
-
-                {/* 上下边缘的柔化遮挡：越靠边越遮，中间清楚 */}
-                {canScroll ? (
-                  <>
-                    <View style={styles.maskTop} pointerEvents="none">
-                      {[0.16, 0.3, 0.46, 0.62, 0.8].map((o, i) => (
-                        <View key={i} style={{ flex: 1, backgroundColor: `rgba(246,246,251,${o})` }} />
-                      ))}
-                    </View>
-                    <View style={styles.maskBottom} pointerEvents="none">
-                      {[0.8, 0.62, 0.46, 0.3, 0.16].map((o, i) => (
-                        <View key={i} style={{ flex: 1, backgroundColor: `rgba(246,246,251,${o})` }} />
-                      ))}
-                    </View>
-                  </>
-                ) : null}
               </View>
             </>
           ) : null}
@@ -622,19 +464,8 @@ const styles = StyleSheet.create({
   timeText: { fontSize: 7, color: '#C2C2CC', textAlign: 'right', paddingRight: 3, marginTop: -3 },
 
   dayCol: { flex: 1, position: 'relative' },
-  dayColFirst: { borderLeftWidth: 1, borderLeftColor: colors.grid },
-  dayColToday: {},
-  cell: { borderTopWidth: 1, borderTopColor: colors.grid },
-
-  maskTop: { position: 'absolute', left: 0, right: 0, top: 0, height: 34, flexDirection: 'column' },
-  maskBottom: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 34,
-    flexDirection: 'column',
-  },
+  dayColBorder: { borderLeftWidth: 1, borderLeftColor: colors.grid },
+  hLine: { borderTopWidth: 1, borderTopColor: colors.grid },
 
   block: {
     position: 'absolute',

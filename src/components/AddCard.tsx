@@ -42,9 +42,11 @@ interface Props {
   onPickImage?: () => void;
   /** 用一句话生成：交给父组件弹输入框 */
   onChat?: () => void;
+  /** 卡片真正退场后回调（iOS 的 Modal 才有 onDismiss）：用来接着弹系统相册 */
+  onDismiss?: () => void;
 }
 
-export default function AddCard({ visible, onClose, onSave, onPickImage, onChat }: Props) {
+export default function AddCard({ visible, onClose, onSave, onPickImage, onChat, onDismiss }: Props) {
   const insets = useSafeAreaInsets();
   const slide = useRef(new Animated.Value(0)).current;
   /** 关的时候先播退场再卸载，不然卡片是「啪」一下消失的 */
@@ -136,7 +138,13 @@ export default function AddCard({ visible, onClose, onSave, onPickImage, onChat 
   if (!mounted) return null;
 
   return (
-    <Modal transparent animationType="none" visible={mounted} onRequestClose={onClose}>
+    <Modal
+      transparent
+      animationType="none"
+      visible={mounted}
+      onRequestClose={onClose}
+      onDismiss={onDismiss}
+    >
       <View style={styles.fill}>
         <Animated.View style={[styles.scrim, { opacity: slide }]} pointerEvents="box-none">
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
