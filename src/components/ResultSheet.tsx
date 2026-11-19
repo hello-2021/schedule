@@ -57,7 +57,9 @@ export default function ResultSheet({ visible, drafts, onClose, onConfirm, onRem
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      <Pressable style={styles.scrim} onPress={onClose} />
+      <Animated.View style={[styles.scrim, { opacity: slide }]}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+      </Animated.View>
       <Animated.View style={[styles.sheet, { transform: [{ translateY }] }]}>
         <View style={styles.grab} />
         <View style={styles.head}>

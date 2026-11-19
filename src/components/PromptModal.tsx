@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -32,21 +34,52 @@ export default function PromptModal({
   onSubmit,
 }: Props) {
   const [text, setText] = useState('');
+  /** 系统 Modal 的 fade 是线性的，这里自己控制缓动和位移 */
+  const enter = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (visible) setText('');
-  }, [visible]);
+    if (visible) {
+      setText('');
+      enter.setValue(0);
+      Animated.timing(enter, {
+        toValue: 1,
+        duration: 260,
+        easing: Easing.bezier(0.22, 1, 0.36, 1),
+        useNativeDriver: true,
+      }).start();
+      return;
+    }
+    Animated.timing(enter, {
+      toValue: 0,
+      duration: 160,
+      easing: Easing.bezier(0.4, 0, 1, 1),
+      useNativeDriver: true,
+    }).start();
+  }, [visible, enter]);
 
   const ok = text.trim().length > 0 && !busy;
 
   return (
-    <Modal transparent visible={visible} animationType="fade" onRequestClose={onCancel}>
+    <Modal transparent visible={visible} animationType="none" onRequestClose={onCancel}>
       <KeyboardAvoidingView
         style={styles.fill}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <Pressable style={styles.scrim} onPress={busy ? undefined : onCancel} />
-        <View style={styles.panel}>
+        <Animated.View style={[styles.scrim, { opacity: enter }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={busy ? undefined : onCancel} />
+        </Animated.View>
+        <Animated.View
+          style={[
+            styles.panel,
+            {
+              opacity: enter,
+              transform: [
+                { translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) },
+                { scale: enter.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) },
+              ],
+            },
+          ]}
+        >
           <Text style={styles.title}>{title}</Text>
           <TextInput
             style={styles.input}
@@ -78,7 +111,7 @@ export default function PromptModal({
               <Text style={styles.primaryText}>{busy ? '解析中…' : '解析'}</Text>
             </Pressable>
           </View>
-        </View>
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );

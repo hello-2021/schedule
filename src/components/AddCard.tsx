@@ -18,6 +18,7 @@ import { colors, radius, spacing, typography } from '../theme/tokens';
 import type { EventKind } from '../types';
 
 const KINDS: Array<{ key: EventKind; label: string; color: string }> = [
+  { key: 'class', label: '课程', color: '#DBEAFE' },
   { key: 'arrangement', label: '安排', color: '#BAE6FD' },
   { key: 'exam', label: '考试', color: '#FECACA' },
   { key: 'deadline', label: '截止', color: '#FDE68A' },
@@ -111,7 +112,8 @@ export default function AddCard({ visible, onClose, onSave, onPickImage, onChat 
       title: t,
       date,
       startTime: start || undefined,
-      endTime: end || undefined,
+      // 截止没有区间，结束时间不要带进去
+      endTime: kind === 'deadline' ? undefined : end || undefined,
       location: place.trim() || undefined,
       kind,
     });
@@ -124,7 +126,9 @@ export default function AddCard({ visible, onClose, onSave, onPickImage, onChat 
   return (
     <Modal transparent animationType="none" visible={visible} onRequestClose={onClose}>
       <View style={styles.fill}>
-        <Pressable style={styles.scrim} onPress={onClose} />
+        <Animated.View style={[styles.scrim, { opacity: slide }]} pointerEvents="box-none">
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        </Animated.View>
         {/* 键盘弹起时整张卡片跟着走，位移和系统键盘的起落时长对齐 */}
         <View style={styles.kav} pointerEvents="box-none">
           <Animated.View
@@ -165,26 +169,29 @@ export default function AddCard({ visible, onClose, onSave, onPickImage, onChat 
                 placeholderTextColor="#BEBECB"
               />
             </View>
-            <View style={[styles.field, { width: 78 }]}>
-              <Text style={styles.label}>开始</Text>
+            {/* 截止只有「什么时候到点」，没有时长，所以不显示结束 */}
+            <View style={[styles.field, { width: 88 }]}>
+              <Text style={styles.label}>{kind === 'deadline' ? '截止' : '开始'}</Text>
               <TextInput
                 style={styles.input}
                 value={start}
                 onChangeText={setStart}
-                placeholder="09:00"
+                placeholder={kind === 'deadline' ? '23:59' : '09:00'}
                 placeholderTextColor="#BEBECB"
               />
             </View>
-            <View style={[styles.field, { width: 78 }]}>
-              <Text style={styles.label}>结束</Text>
-              <TextInput
-                style={styles.input}
-                value={end}
-                onChangeText={setEnd}
-                placeholder="10:00"
-                placeholderTextColor="#BEBECB"
-              />
-            </View>
+            {kind === 'deadline' ? null : (
+              <View style={[styles.field, { width: 78 }]}>
+                <Text style={styles.label}>结束</Text>
+                <TextInput
+                  style={styles.input}
+                  value={end}
+                  onChangeText={setEnd}
+                  placeholder="10:00"
+                  placeholderTextColor="#BEBECB"
+                />
+              </View>
+            )}
           </View>
 
           <View style={styles.field}>
