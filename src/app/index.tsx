@@ -12,6 +12,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -20,6 +21,7 @@ import AddCard, { type DraftEvent } from '../components/AddCard';
 import ConfirmModal from '../components/ConfirmModal';
 import EventDetail from '../components/EventDetail';
 import PromptModal from '../components/PromptModal';
+import OverlapSheet from '../components/OverlapSheet';
 import ResultSheet from '../components/ResultSheet';
 import SettingsIcon from '../components/SettingsIcon';
 import VoiceBar from '../components/VoiceBar';
@@ -59,6 +61,9 @@ export default function HomeScreen() {
   const cap = useMemo(() => deriveCapability(aiConfig), [aiConfig]);
   const voice = useVoice();
   const insets = useSafeAreaInsets();
+  const { width: winW, height: winH } = useWindowDimensions();
+  /** 横屏：底栏让位，周视图撑满 */
+  const landscape = winW > winH;
 
   /**
    * 底部控件的位置。
@@ -66,8 +71,8 @@ export default function HomeScreen() {
    * 直接拿 insets 算坐标，屏幕底边到按钮的距离是个确定值。
    * +20 让按钮离开底部上滑手势区（系统手势区约 24pt），又不至于浮得太高。
    */
-  /** 底部栏：周视图在这里收住，不再顶到屏幕底边 */
-  const bottomBarH = insets.bottom + 64;
+  /** 底部栏：周视图在这里收住；横屏时不要这一条 */
+  const bottomBarH = landscape ? 0 : insets.bottom + 64;
   /** 控件在底部栏里的垂直位置 */
   const bottomInset = insets.bottom + 10;
   const sideInset = 20;
@@ -104,6 +109,8 @@ export default function HomeScreen() {
 
   /* 详情 */
   const [selected, setSelected] = useState<ScheduleEvent | null>(null);
+  /* 完全重叠的日程：网格里只画一格，点开列全部 */
+  const [overlapList, setOverlapList] = useState<ScheduleEvent[]>([]);
 
   /* 自绘提示（替代 Alert） */
   const [alertState, setAlertState] = useState<AlertState | null>(null);
@@ -450,11 +457,14 @@ export default function HomeScreen() {
           isThisWeek={isThisWeek}
           onSwipeWeek={swipeWeek}
           onPressEvent={(e) => setSelected(e)}
+          onPressOverlap={setOverlapList}
         />
       </View>
 
       {/* 底部栏：和顶部日期栏呼应，给周视图一个明确的收口 */}
-      <View style={[styles.bottomBar, { height: bottomBarH }]} pointerEvents="none" />
+      {landscape ? null : (
+        <View style={[styles.bottomBar, { height: bottomBarH }]} pointerEvents="none" />
+      )}
 
       {/* 提示条压在周表头下面，不再盖住「第 N 周」和日期 */}
       {toastOpen ? (
@@ -570,6 +580,15 @@ export default function HomeScreen() {
         onClose={() => setShowResult(false)}
         onRemove={(i) => setDrafts((list) => list.filter((_, idx) => idx !== i))}
         onConfirm={commitDrafts}
+      />
+
+      <OverlapSheet
+        items={overlapList}
+        onClose={() => setOverlapList([])}
+        onPick={(e) => {
+          setOverlapList([]);
+          setSelected(e);
+        }}
       />
 
       <EventDetail

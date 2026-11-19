@@ -20,16 +20,14 @@ const SIDEBAR_W = layout.sidebarWidth;
 const TIME_W = 18;
 
 /**
- * 松手那一刻就带着手指的速度冲出去，然后一路减速，最后一段缓缓贴住。
- * 用 ease-out 而不是 ease-in-out：后者开头先「停」一下，那段没动静就是延迟感。
+ * 松手后带着手指的速度冲出去，然后长尾减速——后段慢的时间要比普通 ease-out 更长，
+ * 所以用一条「前段很快逼近终点、后段长时间贴过去」的曲线。
  */
-const EASE_SETTLE = Easing.out(Easing.cubic);
+const EASE_SETTLE = Easing.bezier(0.12, 0.9, 0.2, 1);
 const EASE_BACK = Easing.out(Easing.quad);
 
-/** |vy| 超过它就算「甩」，短促一划也翻页 */
-const FLICK_VY = 0.45;
-/** 慢拖但拉得够远，也认 */
-const COMMIT_DY = 44;
+/** |vy| 超过它才算「想翻页」，慢拖和停住都不翻 */
+const FLICK_VY = 0.3;
 
 export interface WeekPage {
   dates: string[];
@@ -43,6 +41,8 @@ interface Props {
   /** 当前这周就是本周：周数后面挂「（本周）」 */
   isThisWeek: boolean;
   onPressEvent?: (e: ScheduleEvent) => void;
+  /** 同一时间段有多条完全重叠的日程时，一次性把它们都给出去 */
+  onPressOverlap?: (list: ScheduleEvent[]) => void;
   onSwipeWeek?: (delta: 1 | -1) => void;
 }
 
@@ -68,9 +68,30 @@ export function colorOf(e: ScheduleEvent) {
 }
 
 /**
- * 内容换掉时做真正的交叉淡入淡出：新内容淡入、旧内容同时淡出。
- * 旧的一层绝对定位盖在上面，播完再卸载。
+ * 把完全重叠的日程归成一组：开始和结束都一样的，视作同一格。
+ * 只要有一条对不上时间的，就各画各的。
  */
+function groupOverlaps(list: ScheduleEvent[]): ScheduleEvent[][] {
+  const groups: ScheduleEvent[][] = [];
+  const byKey = new Map<string, ScheduleEvent[]>();
+
+  for (const e of list) {
+    if (!e.startTime) {
+      groups.push([e]);
+      continue;
+    }
+    const key = `${e.startTime}-${e.endTime ?? ''}`;
+    const bucket = byKey.get(key);
+    if (bucket) bucket.push(e);
+    else {
+      const next = [e];
+      byKey.set(key, next);
+      groups.push(next);
+    }
+  }
+  return groups;
+}
+
 function useCrossFade(key: string) {
   const [cur, setCur] = useState(key);
   const [prev, setPrev] = useState<string | null>(null);
@@ -79,6 +100,7 @@ function useCrossFade(key: string) {
 
   useEffect(() => {
     if (key === cur) return;
+    // 连着变两次时，把还没淡完的旧层直接丢掉，避免叠出中间态
     setPrev(cur);
     setCur(key);
     inOp.setValue(0);
@@ -86,8 +108,8 @@ function useCrossFade(key: string) {
     Animated.parallel([
       Animated.timing(inOp, {
         toValue: 1,
-        duration: 360,
-        easing: Easing.out(Easing.cubic),
+        duration: 380,
+        easing: Easing.bezier(0.12, 0.9, 0.2, 1),
         useNativeDriver: true,
       }),
       Animated.timing(outOp, {
@@ -104,7 +126,6 @@ function useCrossFade(key: string) {
   return { cur, prev, inOp, outOp };
 }
 
-/** 表头日期：日期变了就交叉淡入淡出 */
 function FadeDate({ value, style }: { value: string; style?: object }) {
   const { cur, prev, inOp, outOp } = useCrossFade(value);
   return (
@@ -124,7 +145,6 @@ function FadeDate({ value, style }: { value: string; style?: object }) {
   );
 }
 
-/** 周数标签：内容（第几周 + 是否本周）变了就交叉淡入淡出 */
 function WeekLabel({
   label,
   isCurrent,
@@ -157,7 +177,7 @@ function WeekLabel({
   );
 }
 
-/** 三页网格。用 memo 固定住：换周时只有表头在变，这三页不该跟着重画 */
+/** 三页网格。memo 固定住：换周时只有表头在变，这三页不该跟着重画 */
 const WeekPages = memo(function WeekPages({
   weeks,
   events,
@@ -166,6 +186,7 @@ const WeekPages = memo(function WeekPages({
   startHour,
   gridH,
   pressRef,
+  overlapRef,
 }: {
   weeks: WeekPage[];
   events: Record<string, ScheduleEvent[]>;
@@ -174,6 +195,7 @@ const WeekPages = memo(function WeekPages({
   startHour: number;
   gridH: number;
   pressRef: React.MutableRefObject<((e: ScheduleEvent) => void) | undefined>;
+  overlapRef: React.MutableRefObject<((list: ScheduleEvent[]) => void) | undefined>;
 }) {
   const blockGeom = (e: ScheduleEvent) => {
     if (rowH <= 0) return null;
@@ -208,20 +230,30 @@ const WeekPages = memo(function WeekPages({
 
           <View style={styles.gridRow}>
             {wk.dates.map((d, idx) => {
-              const list = events[d] ?? [];
+              const groups = groupOverlaps(events[d] ?? []);
               return (
                 <View key={d} style={[styles.dayCol, idx > 0 && styles.dayColBorder]}>
-                  {list.map((e) => {
+                  {groups.map((group) => {
+                    const e = group[0];
                     const geom = blockGeom(e);
                     if (!geom) return null;
-                    const c = colorOf(e);
-                    const twoLines = geom.height >= 26 && rowH >= 14;
-                    const showTitle = geom.height >= 13 && rowH >= 9;
+                    const overlap = group.length > 1;
+                    const c = overlap ? { bg: '#EDEDF4', fg: '#4B4B57' } : colorOf(e);
+
+                    /**
+                     * 窄列也要能看到东西：
+                     * - 标题从 8pt 高就开始放，横向放不下靠省略号
+                     * - 地点在 18pt 以上就加一行，不再要求「很宽的块」
+                     */
+                    const showTitle = geom.height >= 8;
+                    const showPlace = geom.height >= 18 && !!e.location;
 
                     return (
                       <Pressable
-                        key={e.id}
-                        onPress={() => pressRef.current?.(e)}
+                        key={overlap ? `${d}-${e.startTime}-group` : e.id}
+                        onPress={() =>
+                          overlap ? overlapRef.current?.(group) : pressRef.current?.(e)
+                        }
                         style={({ pressed }) => [
                           styles.block,
                           {
@@ -230,6 +262,7 @@ const WeekPages = memo(function WeekPages({
                             backgroundColor: c.bg,
                             opacity: pressed ? 0.7 : 1,
                           },
+                          overlap && styles.blockOverlap,
                         ]}
                       >
                         {showTitle ? (
@@ -237,13 +270,15 @@ const WeekPages = memo(function WeekPages({
                             <Text
                               style={[styles.blockTitle, { color: c.fg }]}
                               numberOfLines={1}
+                              ellipsizeMode="tail"
                             >
-                              {e.title}
+                              {overlap ? `重叠 ${group.length}` : e.title}
                             </Text>
-                            {twoLines && e.location ? (
+                            {showPlace ? (
                               <Text
                                 style={[styles.blockMeta, { color: c.fg }]}
                                 numberOfLines={1}
+                                ellipsizeMode="tail"
                               >
                                 {e.location}
                               </Text>
@@ -263,7 +298,14 @@ const WeekPages = memo(function WeekPages({
   );
 });
 
-export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSwipeWeek }: Props) {
+export default function WeekGrid({
+  weeks,
+  events,
+  isThisWeek,
+  onPressEvent,
+  onPressOverlap,
+  onSwipeWeek,
+}: Props) {
   const { width } = useWindowDimensions();
   const isNarrow = width < 480;
 
@@ -286,35 +328,21 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
   const hourCount = compact ? 18 : 24;
   const rowH = gridH > 0 ? gridH / hourCount : 0;
 
-  /**
-   * 换周时表头先切到目标周。
-   * 存的是**内容快照**（日期 + 周数 + 是否本周），不是 weeks 的索引：
-   * 存索引的话，数据提交那一帧 weeks 已经平移，索引会指向再下一周，
-   * 表头就会「第47周 → 第48周 → 第47周」跳两次。
-   */
-  const [preview, setPreview] = useState<{
-    dates: string[];
-    label: string;
-    isCurrent: boolean;
-  } | null>(null);
-
-  const shownDates = preview?.dates ?? current.dates;
-  const label = preview?.label ?? (current.label ? `第${current.label}周` : '');
-  const shownIsThisWeek = preview ? preview.isCurrent : isThisWeek;
+  const label = current.label ? `第${current.label}周` : '';
 
   const gridHRef = useRef(0);
   const offset = useRef(new Animated.Value(0)).current;
   const pendingReset = useRef(false);
-  /** 事件点击回调走 ref：WeekPages 是 memo 的，不能因为父组件重渲染就重建 */
   const pressRef = useRef(onPressEvent);
   pressRef.current = onPressEvent;
+  const overlapRef = useRef(onPressOverlap);
+  overlapRef.current = onPressOverlap;
 
   useLayoutEffect(() => {
     if (pendingReset.current) {
       pendingReset.current = false;
       offset.setValue(0);
     }
-    setPreview(null);
   }, [weeks, offset]);
 
   const onGridLayout = (e: LayoutChangeEvent) => {
@@ -325,17 +353,10 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
 
   const settle = (dir: 1 | -1, vy: number) => {
     const H = gridHRef.current || 0;
-    const target = weeks[1 + dir] ?? current;
-    setPreview({
-      dates: target.dates,
-      label: target.label ? `第${target.label}周` : '',
-      isCurrent: false,
-    });
-    // 甩得越快，走完剩下这段越快；但最短留 220ms，避免像瞬移
     const speed = Math.min(1, Math.abs(vy) / 1.6);
     Animated.timing(offset, {
       toValue: -dir * H,
-      duration: Math.round(360 - 140 * speed),
+      duration: Math.round(400 - 160 * speed),
       easing: EASE_SETTLE,
       // JS 驱动：数据切换和归零要落在同一批提交里，否则会闪一帧隔壁周
       useNativeDriver: false,
@@ -352,10 +373,9 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
   };
 
   const cancelWeek = () => {
-    setPreview(null);
     Animated.timing(offset, {
       toValue: 0,
-      duration: 240,
+      duration: 320,
       easing: EASE_BACK,
       useNativeDriver: false,
     }).start();
@@ -367,18 +387,14 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
         onMoveShouldSetPanResponder: (_, g) =>
           Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
         onPanResponderMove: (_, g) => {
-          // 1:1 跟手，但最多拖出一屏，别把第三页拖进视野
+          // 1:1 跟手，但最多拖出一屏
           const H = gridHRef.current || 0;
           offset.setValue(Math.max(-H, Math.min(H, g.dy)));
         },
         onPanResponderRelease: (_, g) => {
-          // 先看速度：短促一甩就算没拖远也翻页；拖得远但停住了就不翻
+          // 只看速度：停住 / 划得慢 → 平滑滑回；短促一甩 → 按方向翻页
           if (Math.abs(g.vy) > FLICK_VY) {
             settle(g.vy < 0 ? 1 : -1, g.vy);
-            return;
-          }
-          if (Math.abs(g.dy) > COMMIT_DY) {
-            settle(g.dy < 0 ? 1 : -1, g.vy);
             return;
           }
           cancelWeek();
@@ -395,18 +411,18 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
     <View style={[styles.root, isNarrow && styles.rootNarrow]} {...pan.panHandlers}>
       {isNarrow ? (
         <View style={styles.topLabelWrap}>
-          <WeekLabel label={label} isCurrent={shownIsThisWeek} style={styles.topLabel} />
+          <WeekLabel label={label} isCurrent={isThisWeek} style={styles.topLabel} />
         </View>
       ) : (
         <View style={styles.sidebar}>
-          <WeekLabel label={label} isCurrent={shownIsThisWeek} style={styles.sidebarText} />
+          <WeekLabel label={label} isCurrent={isThisWeek} style={styles.sidebarText} />
         </View>
       )}
 
       <View style={styles.main}>
         <View style={[styles.headRow, { height: headH }]}>
           <View style={{ width: TIME_W }} />
-          {shownDates.map((d) => {
+          {current.dates.map((d) => {
             const isToday = d === today;
             const day = dayjs(d);
             const weekday = ['日', '一', '二', '三', '四', '五', '六'][day.day()];
@@ -457,6 +473,7 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
                     startHour={startHour}
                     gridH={gridH}
                     pressRef={pressRef}
+                    overlapRef={overlapRef}
                   />
                 </Animated.View>
               </View>
@@ -533,7 +550,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     zIndex: 2,
   },
-  blockInner: { paddingHorizontal: 3, paddingTop: 3, paddingBottom: 1 },
+  /** 重叠格：加一条虚线边框，让人一眼看出这不是单条日程 */
+  blockOverlap: { borderWidth: 1, borderStyle: 'dashed', borderColor: '#B9B9C8' },
+  blockInner: { paddingHorizontal: 3, paddingTop: 2, paddingBottom: 1 },
   blockTitle: { fontSize: 7.5, fontWeight: '600', lineHeight: 10 },
-  blockMeta: { fontSize: 7, opacity: 0.75, lineHeight: 9, marginTop: 1 },
+  blockMeta: { fontSize: 7, opacity: 0.75, lineHeight: 9 },
 });
