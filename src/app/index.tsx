@@ -594,7 +594,7 @@ export default function HomeScreen() {
         items={overlapList}
         onClose={() => setOverlapList([])}
         onPick={(e) => {
-          setOverlapList([]);
+          // 不清空重叠列表：详情关掉之后要能回到这张列表
           setSelected(e);
         }}
       />
@@ -603,7 +603,7 @@ export default function HomeScreen() {
         event={selected}
         onClose={() => setSelected(null)}
         onEdit={(e) => {
-          setSelected(null);
+          // 详情保留在下面，编辑关掉后回到详情，而不是一路退回首页
           setEditing(e);
         }}
         onDelete={(id) => {
@@ -616,7 +616,10 @@ export default function HomeScreen() {
         event={editing}
         onClose={() => setEditing(null)}
         onSave={(patch) => {
-          if (editing) updateEvent(editing.id, patch);
+          if (!editing) return;
+          updateEvent(editing.id, patch);
+          // 详情页用的是 selected 里的快照，保存后同步过去，关掉编辑立刻能看到新值
+          setSelected({ ...editing, ...patch });
           setEditing(null);
         }}
       />
