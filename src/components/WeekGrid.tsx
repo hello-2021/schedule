@@ -236,7 +236,19 @@ const WeekPages = memo(function WeekPages({
                   {groups.map((group) => {
                     const e = group[0];
                     const geom = blockGeom(e);
-                    if (!geom) return null;
+                    if (!geom) {
+                      if (__DEV__) {
+                        console.log(
+                          `[grid] 丢弃 ${e.title} | ${e.date} ${e.startTime ?? '-'}~${e.endTime ?? '-'}`,
+                        );
+                      }
+                      return null;
+                    }
+                    if (__DEV__ && geom.height < 10) {
+                      console.log(
+                        `[grid] 过矮 ${e.title} | ${e.date} ${e.startTime ?? '-'}~${e.endTime ?? '-'} h=${geom.height.toFixed(1)} rowH=${rowH.toFixed(1)}`,
+                      );
+                    }
                     const overlap = group.length > 1;
                     const c = overlap ? { bg: '#EDEDF4', fg: '#4B4B57' } : colorOf(e);
 
