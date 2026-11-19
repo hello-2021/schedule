@@ -54,6 +54,7 @@ export default function HomeScreen() {
   const events = useAppStore((s) => s.events);
   const settings = useAppStore((s) => s.settings);
   const aiConfig = useAppStore((s) => s.aiConfig);
+  const profile = useAppStore((s) => s.profile);
   const addCandidates = useAppStore((s) => s.addCandidates);
   const confirm = useAppStore((s) => s.confirm);
   const removeEvent = useAppStore((s) => s.removeEvent);
@@ -256,7 +257,7 @@ export default function HomeScreen() {
       const dataUrl = `data:${mime};base64,${asset.base64}`;
 
       setBusy(true);
-      const ds = await parseImage(dataUrl, aiConfig, settings.courses);
+      const ds = await parseImage(dataUrl, aiConfig, settings.courses, undefined, profile?.summary);
       setDrafts(ds);
       setShowResult(true);
     } catch (e) {
@@ -286,7 +287,7 @@ export default function HomeScreen() {
   const submitSentence = async (text: string) => {
     setBusy(true);
     try {
-      const ds = await parseText(text, aiConfig, settings.courses);
+      const ds = await parseText(text, aiConfig, settings.courses, profile?.summary);
       setShowPrompt(false);
       setDrafts(ds);
       setShowResult(true);
@@ -364,7 +365,7 @@ export default function HomeScreen() {
       const t1 = Date.now();
       if (!text.trim()) throw new AIError('没听清，再说一次', 'bad-response');
 
-      const ds = await parseText(text, aiConfig, settings.courses);
+      const ds = await parseText(text, aiConfig, settings.courses, profile?.summary);
       const t2 = Date.now();
       // 语音链路是两个串行请求：先 ASR 出文字，再让模型抽事件。
       // 慢的时候先看这两段各花多久，别猜。

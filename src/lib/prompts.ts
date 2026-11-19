@@ -32,6 +32,8 @@ export interface ParseContext {
   weekday: string;
   /** '2026-11-19 08:24:53 +08:00'，精确到秒：用户会说「半小时后」「今晚」 */
   nowText: string;
+  /** 个人画像（来自问卷）。有就带上，用来避开他自己说过不想被安排的时段 */
+  profileSummary?: string;
   courses: Array<{ name: string; aliases: string[] }>;
 }
 
@@ -45,6 +47,15 @@ function courseBlock(courses: Array<{ name: string; aliases: string[] }>): strin
   return courses
     .map((c) => `- ${c.name}${c.aliases.length ? `（别名：${c.aliases.join('、')}）` : ''}`)
     .join('\n');
+}
+
+/** 画像块：没有就明确写「没填」，避免模型自己脑补作息 */
+function profileBlock(ctx: ParseContext): string {
+  const s = ctx.profileSummary?.trim();
+  if (!s) return '（还没填写）';
+  return `${s}
+
+排时间时避开上面说的「不想被安排」的时段；作息以这里为准，和下面的通用学生作息冲突时，以这里为准。`;
 }
 
 const OUTPUT_SCHEMA = `{
@@ -76,6 +87,9 @@ export function buildParseSystem(ctx: ParseContext): string {
 
 ## 用户这学期的课程
 ${courseBlock(ctx.courses)}
+
+## 这个人自己的情况
+${profileBlock(ctx)}
 
 ## 学生口语词库（左边是学生怎么说，右边是应该输出的正式名称）
 ${glossaryBlock(glossary)}
@@ -111,6 +125,9 @@ export function buildVisionSystem(ctx: ParseContext): string {
 
 ## 用户这学期的课程
 ${courseBlock(ctx.courses)}
+
+## 这个人自己的情况
+${profileBlock(ctx)}
 
 ## 学生口语词库
 ${glossaryBlock(glossary)}
