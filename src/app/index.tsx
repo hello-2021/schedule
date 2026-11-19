@@ -4,6 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Animated,
   Easing,
   PanResponder,
@@ -76,6 +77,8 @@ export default function HomeScreen() {
   const [showResult, setShowResult] = useState(false);
   const [showPrompt, setShowPrompt] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** 正在调起相册（含等 Modal 关闭的那段空窗） */
+  const [picking, setPicking] = useState(false);
 
   /* 语音 */
   const [recording, setRecording] = useState(false);
@@ -217,7 +220,9 @@ export default function HomeScreen() {
 
   const pickImage = async () => {
     if (!requireKey()) return;
+    setPicking(true);
     await closeCardThen(async () => {
+      setPicking(false);
       try {
         const res = await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ['images'],
@@ -239,6 +244,7 @@ export default function HomeScreen() {
         handleError(e);
       } finally {
         setBusy(false);
+        setPicking(false);
       }
     });
   };
@@ -459,6 +465,18 @@ export default function HomeScreen() {
         <SettingsIcon size={22} />
       </Pressable>
 
+      {/* 加载提示：调相册和识别截图时都要有回应，不能让人对着一张静止的表格等 */}
+      {picking || (busy && !showPrompt) ? (
+        <View style={styles.loadingWrap} pointerEvents="none">
+          <View style={styles.loadingCard}>
+            <ActivityIndicator color={colors.primary} />
+            <Text style={styles.loadingText}>
+              {picking ? '正在打开相册…' : '正在识别截图…'}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
       {/* 不在本周时，正下方浮出「回到本周」 */}
       {!isThisWeek ? <BackToNow bottom={bottomInset} onPress={() => setWeekOffset(0)} /> : null}
 
@@ -674,13 +692,45 @@ const styles = StyleSheet.create({
   /** 录音时按钮留在原地但不显示 */
   fabHidden: { opacity: 0 },
 
+  loadingWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadingCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: radius.lg,
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.outline,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#20203A',
+        shadowOpacity: 0.14,
+        shadowRadius: 16,
+        shadowOffset: { width: 0, height: 6 },
+      },
+      android: { elevation: 6 },
+      default: { boxShadow: '0 6px 16px rgba(32,32,58,0.14)' } as object,
+    }),
+  },
+  loadingText: { fontSize: 12.5, color: colors.onSurface2 },
+
   /** 「回到本周」：居中、半透明，压在日程上也看得见底下的格子 */
   backNowWrap: {
     position: 'absolute',
     left: 0,
     right: 0,
     alignItems: 'center',
-    zIndex: 12,
+    // 不设 zIndex：这里的层级交给渲染顺序，结果面板 / 详情面板在它后面渲染，自然盖住它
   },
   backNow: {
     height: 30,

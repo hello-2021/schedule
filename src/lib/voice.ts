@@ -70,8 +70,9 @@ const NATIVE_OPTIONS = {
   },
 } as unknown as RecordingOptions;
 
-/** 轮询间隔：60ms ≈ 16fps，够波形跟手，又不至于把 JS 线程占满 */
-const METER_INTERVAL = 60;
+/** 轮询间隔：40ms ≈ 25fps。人眼对 15fps 以上的高低变化才会觉得「跟手」，
+ *  16fps 的采样在快语速下会跳格，25fps 就顺了；再快 JS 线程不划算 */
+const METER_INTERVAL = 40;
 /** 认为「有声音」的最小声压。语音通常在 -45 ~ -10 dBFS */
 const METER_FLOOR_DB = -52;
 

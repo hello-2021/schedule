@@ -53,6 +53,14 @@ export default function VoiceBar({
   const { width } = useWindowDimensions();
   const expand = useRef(new Animated.Value(0)).current;
   const idle = useRef(new Animated.Value(0)).current;
+  /**
+   * 每根柱子一个独立抖动的 Value。
+   * 光靠「中间高两边低」的固定包络，看起来是一个光滑的椭圆；
+   * 给每根柱子叠一个不同周期的 0.55–1.45 抖动，才有音浪的凹凸感。
+   */
+  const jitters = useRef(
+    Array.from({ length: BARS }, () => new Animated.Value(1)),
+  ).current;
   /** 识别中：一道半透明白光从左扫到右 */
   const sweep = useRef(new Animated.Value(0)).current;
   /** 识别中：状态点呼吸 */
@@ -104,6 +112,36 @@ export default function VoiceBar({
       idle.setValue(0);
     };
   }, [visible, hasMetering, idle]);
+
+  /** 录音中：每根柱子的抖动循环，周期错开，避免整齐划一 */
+  useEffect(() => {
+    if (!visible || !hasMetering || transcribing) return;
+    const loops = jitters.map((v, i) => {
+      const dur = 260 + ((i * 53) % 220);
+      const seq = Animated.loop(
+        Animated.sequence([
+          Animated.timing(v, {
+            toValue: 1.35 + ((i * 7) % 20) / 100,
+            duration: dur,
+            easing: Easing.inOut(Easing.sin),
+            useNativeDriver: true,
+          }),
+          Animated.timing(v, {
+            toValue: 0.62 - ((i * 11) % 12) / 100,
+            duration: dur + 90,
+            easing: Easing.inOut(Easing.sin),
+            useNativeDriver: true,
+          }),
+        ]),
+      );
+      seq.start();
+      return seq;
+    });
+    return () => {
+      loops.forEach((l) => l.stop());
+      jitters.forEach((v) => v.setValue(1));
+    };
+  }, [visible, hasMetering, transcribing, jitters]);
 
   /** 等 ASR / 解析的时候给点反馈：一道扫光 + 呼吸点，避免看起来卡死 */
   useEffect(() => {
@@ -205,23 +243,19 @@ export default function VoiceBar({
         />
         <View style={styles.wave}>
           {Array.from({ length: BARS }, (_, i) => {
-            // 中间高两边低，像真正的电平表
-            const weight = 0.32 + 0.68 * Math.sin((Math.PI * (i + 0.5)) / BARS);
+            // 基础包络：中间略高，但不是平滑的椭圆——权重按位置做 ±18% 的错落
+            const hump = 0.42 + 0.58 * Math.sin((Math.PI * (i + 0.5)) / BARS);
+            const weight = hump * (0.82 + ((i * 37) % 36) / 100);
+            const base = drive.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0.1, weight],
+            });
             return (
               <Animated.View
                 key={i}
                 style={[
                   styles.barItem,
-                  {
-                    transform: [
-                      {
-                        scaleY: drive.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [0.12, weight],
-                        }),
-                      },
-                    ],
-                  },
+                  { transform: [{ scaleY: Animated.multiply(base, jitters[i]) }] },
                 ]}
               />
             );
