@@ -1,4 +1,6 @@
 import dayjs from 'dayjs';
+import * as DocumentPicker from 'expo-document-picker';
+import { File } from 'expo-file-system';
 import { useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -14,6 +16,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { createProvider } from '../lib/ai/provider';
 import { weekNumber } from '../lib/date';
+import { coursesFromIcs, parseIcs, toScheduleEvents } from '../lib/ics';
 import { useSafeBack } from '../lib/navigation';
 import { useRouter } from 'expo-router';
 import { deriveCapability, useAppStore } from '../store/events';
@@ -42,6 +45,12 @@ export default function SettingsScreen() {
   const setAIConfig = useAppStore((s) => s.setAIConfig);
   const clearAI = useAppStore((s) => s.clearAI);
   const patchSettings = useAppStore((s) => s.patchSettings);
+  const addCandidates = useAppStore((s) => s.addCandidates);
+  const confirm = useAppStore((s) => s.confirm);
+
+  /** 导入课表：选 .ics → 解析 → 直接落库，结果写在 importMsg 里 */
+  const [importing, setImporting] = useState(false);
+  const [importMsg, setImportMsg] = useState('');
 
   const cap = useMemo(() => deriveCapability(aiConfig), [aiConfig]);
 
@@ -103,6 +112,54 @@ export default function SettingsScreen() {
     } finally {
       setTesting(false);
     }
+  };
+
+  const pickIcs = async () => {
+    setImportMsg('');
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ['text/calendar', 'text/plain', 'application/octet-stream'],
+        copyToCacheDirectory: true,
+      });
+      if (picked.canceled || !picked.assets?.[0]) return;
+
+      setImporting(true);
+      const raw = await new File(picked.assets[0].uri).text();
+      const icsEvents = parseIcs(raw);
+      if (icsEvents.length === 0) {
+        setImportMsg('这个文件里没读出课程，确认是课表导出的 .ics 吗');
+        return;
+      }
+      const events = toScheduleEvents(icsEvents, { deadline: settings.semesterStart
+        ? dayjs(settings.semesterStart).add(20, 'week').format('YYYY-MM-DD')
+        : undefined });
+      const courses = coursesFromIcs(icsEvents);
+
+      const ids = addCandidates(events);
+      ids.forEach((id) => confirm(id));
+
+      // 课程名并进 settings.courses，已有别名保留
+      const merged = [...settings.courses];
+      for (const c of courses) {
+        if (!merged.some((m) => m.name === c.name)) merged.push(c);
+      }
+      patchSettings({ courses: merged });
+      setImportMsg(`已导入 ${courses.length} 门课、${events.length} 场`);
+    } catch (e) {
+      setImportMsg(`导入失败：${(e as Error)?.message ?? String(e)}`);
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const setAliases = (name: string, text: string) => {
+    const aliases = text
+      .split(/[，,、\s]+/)
+      .map((a) => a.trim())
+      .filter(Boolean);
+    patchSettings({
+      courses: settings.courses.map((c) => (c.name === name ? { ...c, aliases } : c)),
+    });
   };
 
   const beginEditStart = () => {
@@ -332,7 +389,49 @@ export default function SettingsScreen() {
                 </Text>
               </View>
             )}
+
+            <Pressable
+              onPress={pickIcs}
+              disabled={importing}
+              style={({ pressed }) => [
+                styles.importBtn,
+                pressed && { opacity: 0.8 },
+                importing && { opacity: 0.5 },
+              ]}
+            >
+              <Text style={styles.importBtnText}>{importing ? '正在读取…' : '导入课表（.ics）'}</Text>
+            </Pressable>
+            <Text style={styles.meta}>
+              矿小助导出的 .ics 可以直接导进来；重复的课会自动按周展开，超出学期 20 周的不要。
+            </Text>
+            {importMsg ? <Text style={styles.meta}>{importMsg}</Text> : null}
           </View>
+
+          {settings.courses.length > 0 ? (
+            <>
+              <Text style={styles.section}>课程与别名</Text>
+              <View style={styles.card}>
+                <Text style={styles.hint}>
+                  别名用来把「数1」「高数上」这类说法对到正式课名，多个别名用顿号或逗号隔开。
+                </Text>
+                {settings.courses.map((c) => (
+                  <View key={c.name} style={styles.aliasRow}>
+                    <Text style={styles.aliasName} numberOfLines={1}>
+                      {c.name}
+                    </Text>
+                    <TextInput
+                      style={styles.aliasInput}
+                      defaultValue={c.aliases.join('、')}
+                      onEndEditing={(e) => setAliases(c.name, e.nativeEvent.text)}
+                      placeholder="别名"
+                      placeholderTextColor="#BEBECB"
+                      autoCapitalize="none"
+                    />
+                  </View>
+                ))}
+              </View>
+            </>
+          ) : null}
 
           <Text style={[styles.footer, { marginBottom: insets.bottom }]}>
             数据全部保存在本机，导出备份后续版本提供。
@@ -426,6 +525,27 @@ const styles = StyleSheet.create({
   ghostBtnText: { color: colors.onSurface2, fontSize: 14 },
 
   saved: { ...typography.meta, color: '#047857' },
+  importBtn: {
+    height: 42,
+    marginTop: spacing.xs,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  importBtnText: { fontSize: 14, color: colors.primary, fontWeight: '600' },
+  aliasRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
+  aliasName: { width: 110, ...typography.label, color: colors.onSurface },
+  aliasInput: {
+    flex: 1,
+    height: 36,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface2,
+    paddingHorizontal: spacing.md,
+    fontSize: 13,
+    color: colors.onSurface,
+  },
   divider: { height: 1, backgroundColor: colors.outlineSoft, marginVertical: spacing.xs },
   footer: {
     ...typography.caption,
