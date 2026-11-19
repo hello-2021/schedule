@@ -67,9 +67,9 @@ export default function HomeScreen() {
    * +20 让按钮离开底部上滑手势区（系统手势区约 24pt），又不至于浮得太高。
    */
   /** 底部栏：周视图在这里收住，不再顶到屏幕底边 */
-  const bottomBarH = insets.bottom + 54;
+  const bottomBarH = insets.bottom + 64;
   /** 控件在底部栏里的垂直位置 */
-  const bottomInset = insets.bottom + 5;
+  const bottomInset = insets.bottom + 10;
   const sideInset = 20;
 
   const [weekOffset, setWeekOffset] = useState(0);
@@ -506,7 +506,7 @@ export default function HomeScreen() {
 
       {/* 不在本周时，正下方浮出「回到本周」 */}
       {!isThisWeek ? (
-        <BackToNow bottom={insets.bottom + 16} onPress={() => setWeekOffset(0)} />
+        <BackToNow bottom={insets.bottom + 22} onPress={() => setWeekOffset(0)} />
       ) : null}
 
       {/* 主按钮：点击 = 手动添加，按住 = 说话。
