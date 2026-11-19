@@ -139,13 +139,24 @@ export default function SettingsScreen() {
         setImportMsg('这个文件里没读出课程，确认是课表导出的 .ics 吗');
         return;
       }
-      const events = toScheduleEvents(icsEvents, { deadline: settings.semesterStart
-        ? dayjs(settings.semesterStart).add(20, 'week').format('YYYY-MM-DD')
-        : undefined });
+      const parsed = toScheduleEvents(icsEvents, {
+        deadline: settings.semesterStart
+          ? dayjs(settings.semesterStart).add(20, 'week').format('YYYY-MM-DD')
+          : undefined,
+      });
       const courses = coursesFromIcs(icsEvents);
 
-      const ids = addCandidates(events);
-      ids.forEach((id) => confirm(id));
+      // 同一份课表重复导入时不要叠出两份：按「课名 + 日期 + 开始时间」去重
+      const key = (e: { title: string; date: string; startTime?: string }) =>
+        `${e.title}|${e.date}|${e.startTime ?? ''}`;
+      const existing = new Set(events.map(key));
+      const fresh = parsed.filter((e) => !existing.has(key(e)));
+      const skipped = parsed.length - fresh.length;
+
+      if (fresh.length > 0) {
+        const ids = addCandidates(fresh);
+        ids.forEach((id) => confirm(id));
+      }
 
       // 课程名并进 settings.courses，已有别名保留
       const merged = [...settings.courses];
@@ -153,7 +164,11 @@ export default function SettingsScreen() {
         if (!merged.some((m) => m.name === c.name)) merged.push(c);
       }
       patchSettings({ courses: merged });
-      setImportMsg(`已导入 ${courses.length} 门课、${events.length} 场`);
+      setImportMsg(
+        skipped > 0
+          ? `已导入 ${courses.length} 门课、${fresh.length} 场（跳过 ${skipped} 场重复）`
+          : `已导入 ${courses.length} 门课、${fresh.length} 场`,
+      );
     } catch (e) {
       setImportMsg(`导入失败：${(e as Error)?.message ?? String(e)}`);
     } finally {
