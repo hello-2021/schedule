@@ -194,7 +194,10 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
       toValue: -dir * H,
       duration: 220,
       easing: EASE_SOFT,
-      useNativeDriver: true,
+      // 不用 native driver：换周时「数据切换」和「位移归零」必须落在同一批提交里，
+      // native 驱动的值在 JS 线程外更新，setValue 和 React 提交会差一帧，
+      // 那一帧露出来的就是隔壁周的日程（你看到的「闪一下」）
+      useNativeDriver: false,
     }).start(() => {
       pendingReset.current = true;
       onSwipeWeek?.(dir);
@@ -211,9 +214,9 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
   const cancel = () => {
     Animated.timing(offset, {
       toValue: 0,
-      duration: 220,
+      duration: 240,
       easing: EASE_SOFT,
-      useNativeDriver: true,
+      useNativeDriver: false,
     }).start();
   };
 
