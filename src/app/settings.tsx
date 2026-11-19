@@ -1,6 +1,7 @@
 import dayjs from 'dayjs';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import { useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -16,6 +17,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { createProvider } from '../lib/ai/provider';
 import { weekNumber } from '../lib/date';
+import { exportArchive, readArchive } from '../lib/archive';
 import { coursesFromIcs, parseIcs, toScheduleEvents } from '../lib/ics';
 import { useSafeBack } from '../lib/navigation';
 import { useRouter } from 'expo-router';
@@ -47,6 +49,13 @@ export default function SettingsScreen() {
   const patchSettings = useAppStore((s) => s.patchSettings);
   const addCandidates = useAppStore((s) => s.addCandidates);
   const confirm = useAppStore((s) => s.confirm);
+  const events = useAppStore((s) => s.events);
+  const replaceEvents = useAppStore((s) => s.replaceEvents);
+  const setProfile = useAppStore((s) => s.setProfile);
+
+  /** .sched 存档 */
+  const [backupMsg, setBackupMsg] = useState('');
+  const [busyBackup, setBusyBackup] = useState(false);
 
   /** 导入课表：选 .ics → 解析 → 直接落库，结果写在 importMsg 里 */
   const [importing, setImporting] = useState(false);
@@ -149,6 +158,54 @@ export default function SettingsScreen() {
       setImportMsg(`导入失败：${(e as Error)?.message ?? String(e)}`);
     } finally {
       setImporting(false);
+    }
+  };
+
+  const exportBackup = async () => {
+    setBusyBackup(true);
+    setBackupMsg('');
+    try {
+      const uri = await exportArchive({
+        events,
+        settings,
+        profile: useAppStore.getState().profile,
+      });
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, {
+          mimeType: 'application/zip',
+          dialogTitle: '导出 .sched 备份',
+          UTI: 'public.zip-archive',
+        });
+        setBackupMsg(`已导出 ${events.length} 条日程`);
+      } else {
+        setBackupMsg(`已生成：${uri}`);
+      }
+    } catch (e) {
+      setBackupMsg(`导出失败：${(e as Error)?.message ?? String(e)}`);
+    } finally {
+      setBusyBackup(false);
+    }
+  };
+
+  const importBackup = async () => {
+    setBackupMsg('');
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ['application/zip', 'application/octet-stream', '*/*'],
+        copyToCacheDirectory: true,
+      });
+      if (picked.canceled || !picked.assets?.[0]) return;
+
+      setBusyBackup(true);
+      const data = await readArchive(picked.assets[0].uri);
+      replaceEvents(data.events);
+      if (data.settings) patchSettings(data.settings);
+      if (data.profile) setProfile(data.profile);
+      setBackupMsg(`已导入 ${data.events.length} 条日程`);
+    } catch (e) {
+      setBackupMsg(`导入失败：${(e as Error)?.message ?? String(e)}`);
+    } finally {
+      setBusyBackup(false);
     }
   };
 
@@ -432,6 +489,39 @@ export default function SettingsScreen() {
               </View>
             </>
           ) : null}
+
+          <Text style={styles.section}>数据</Text>
+          <View style={styles.card}>
+            <Text style={styles.hint}>
+              导出会把日程、设置和画像打成一个 .sched 文件（zip），可以存到文件 App 里。
+            </Text>
+            <View style={styles.rowGap}>
+              <Pressable
+                onPress={exportBackup}
+                disabled={busyBackup}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  pressed && styles.primaryBtnPressed,
+                  busyBackup && { opacity: 0.5 },
+                ]}
+              >
+                <Text style={styles.primaryBtnText}>导出 .sched</Text>
+              </Pressable>
+              <Pressable
+                onPress={importBackup}
+                disabled={busyBackup}
+                style={({ pressed }) => [
+                  styles.ghostBtn,
+                  pressed && { opacity: 0.7 },
+                  busyBackup && { opacity: 0.5 },
+                ]}
+              >
+                <Text style={styles.ghostBtnText}>导入 .sched</Text>
+              </Pressable>
+            </View>
+            {backupMsg ? <Text style={styles.meta}>{backupMsg}</Text> : null}
+            <Text style={styles.meta}>导入会覆盖当前所有日程，先导出一次再导。</Text>
+          </View>
 
           <Text style={[styles.footer, { marginBottom: insets.bottom }]}>
             数据全部保存在本机，导出备份后续版本提供。

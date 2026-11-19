@@ -34,6 +34,8 @@ interface AppState {
   ignore: (id: string) => void;
   updateEvent: (id: string, patch: Partial<ScheduleEvent>) => void;
   removeEvent: (id: string) => void;
+  /** 整批替换（.sched 导入用） */
+  replaceEvents: (items: ScheduleEvent[]) => void;
 
   /* ---- 意图 ---- */
   addGoal: (g: Omit<Goal, 'id' | 'createdAt'>) => string;
@@ -143,6 +145,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   removeEvent: (id) => {
     set({ events: get().events.filter((e) => e.id !== id) });
+    persist(get);
+  },
+
+  replaceEvents: (items) => {
+    set({ events: items });
     persist(get);
   },
 
