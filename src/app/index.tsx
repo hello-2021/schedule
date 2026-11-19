@@ -85,11 +85,15 @@ export default function HomeScreen() {
   const [showResult, setShowResult] = useState(false);
   const [showPrompt, setShowPrompt] = useState(false);
   const [busy, setBusy] = useState(false);
-  /** 正在调起相册（含等 Modal 关闭的那段空窗） */
-  const [picking, setPicking] = useState(false);
+  /**
+   * 相册调起中。
+   * 从点下按钮一直保持到选择器返回（取消/选完），中间不熄灭：
+   * 之前一等到卡片关掉就置 false，会漏出「正在识别截图」的错误文案。
+   */
+  const [pickOpening, setPickOpening] = useState(false);
   /** 加载提示的透明度：进出都淡，不要「啪」地出现 */
   const loadingOp = useRef(new Animated.Value(0)).current;
-  const loading = picking || (busy && !showPrompt);
+  const loading = pickOpening || (busy && !showPrompt);
 
   useEffect(() => {
     const c = loading ? motion.enter : motion.exit;
@@ -239,7 +243,6 @@ export default function HomeScreen() {
   const runPickImage = async () => {
     pendingPick.current = false;
     try {
-      setPicking(false);
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         quality: 0.8,
@@ -260,14 +263,14 @@ export default function HomeScreen() {
       handleError(e);
     } finally {
       setBusy(false);
-      setPicking(false);
+      setPickOpening(false);
     }
   };
 
   const pickImage = () => {
     if (!requireKey()) return;
     pendingPick.current = true;
-    setPicking(true);
+    setPickOpening(true);
     setShowAdd(false);
     // 兜底：万一 onDismiss 没来（Android / 取消退场），也别把用户卡在那
     setTimeout(() => {
@@ -509,7 +512,7 @@ export default function HomeScreen() {
           <View style={styles.loadingCard}>
             <ActivityIndicator color={colors.primary} />
             <Text style={styles.loadingText}>
-              {picking ? '正在打开相册…' : '正在识别截图…'}
+              {pickOpening ? '正在打开相册…' : '正在识别截图…'}
             </Text>
           </View>
       </Animated.View>
