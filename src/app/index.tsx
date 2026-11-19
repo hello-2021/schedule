@@ -320,10 +320,20 @@ export default function HomeScreen() {
         ? ({ kind: 'blob', blob: rec.blob } as const)
         : ({ kind: 'uri', uri: rec.uri! } as const);
 
+      const t0 = Date.now();
       const text = await provider.asr(input);
+      const t1 = Date.now();
       if (!text.trim()) throw new AIError('没听清，再说一次', 'bad-response');
 
       const ds = await parseText(text, aiConfig, settings.courses);
+      const t2 = Date.now();
+      // 语音链路是两个串行请求：先 ASR 出文字，再让模型抽事件。
+      // 慢的时候先看这两段各花多久，别猜。
+      if (__DEV__) {
+        console.log(
+          `[voice] 录音 ${(rec.durationMs / 1000).toFixed(1)}s → ASR ${t1 - t0}ms → 解析 ${t2 - t1}ms，产出 ${ds.length} 条`,
+        );
+      }
       setDrafts(ds);
       setShowResult(true);
     } catch (e) {

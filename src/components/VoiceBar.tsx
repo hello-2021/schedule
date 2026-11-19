@@ -53,6 +53,10 @@ export default function VoiceBar({
   const { width } = useWindowDimensions();
   const expand = useRef(new Animated.Value(0)).current;
   const idle = useRef(new Animated.Value(0)).current;
+  /** 识别中：一道半透明白光从左扫到右 */
+  const sweep = useRef(new Animated.Value(0)).current;
+  /** 识别中：状态点呼吸 */
+  const breathe = useRef(new Animated.Value(0)).current;
   const [mounted, setMounted] = useState(visible);
 
   useEffect(() => {
@@ -101,6 +105,48 @@ export default function VoiceBar({
     };
   }, [visible, hasMetering, idle]);
 
+  /** 等 ASR / 解析的时候给点反馈：一道扫光 + 呼吸点，避免看起来卡死 */
+  useEffect(() => {
+    if (!visible || !transcribing) {
+      sweep.setValue(0);
+      breathe.setValue(0);
+      return;
+    }
+
+    const sweepLoop = Animated.loop(
+      Animated.timing(sweep, {
+        toValue: 1,
+        duration: 1400,
+        easing: Easing.inOut(Easing.quad),
+        useNativeDriver: true,
+      }),
+    );
+    const breatheLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(breathe, {
+          toValue: 1,
+          duration: 700,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(breathe, {
+          toValue: 0,
+          duration: 700,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    sweepLoop.start();
+    breatheLoop.start();
+    return () => {
+      sweepLoop.stop();
+      breatheLoop.stop();
+      sweep.setValue(0);
+      breathe.setValue(0);
+    };
+  }, [visible, transcribing, sweep, breathe]);
+
   if (!mounted) return null;
 
   const barWidth = Math.min(width - right * 2, 360);
@@ -126,8 +172,37 @@ export default function VoiceBar({
         },
       ]}
     >
+      {transcribing ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.sweep,
+            {
+              transform: [
+                {
+                  translateX: sweep.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [-90, barWidth],
+                  }),
+                },
+              ],
+            },
+          ]}
+        />
+      ) : null}
+
       <View style={styles.inner}>
-        <View style={[styles.dot, transcribing && styles.dotIdle]} />
+        <Animated.View
+          style={[
+            styles.dot,
+            transcribing && styles.dotIdle,
+            {
+              opacity: transcribing
+                ? breathe.interpolate({ inputRange: [0, 1], outputRange: [1, 0.35] })
+                : 1,
+            },
+          ]}
+        />
         <View style={styles.wave}>
           {Array.from({ length: BARS }, (_, i) => {
             // 中间高两边低，像真正的电平表
@@ -187,6 +262,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   dot: { width: 7, height: 7, borderRadius: 7, backgroundColor: '#FCA5A5' },
+  /** 扫光：一条竖直的白色柔光，靠 translateX 从左扫到右 */
+  sweep: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: 90,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+  },
   dotIdle: { backgroundColor: '#FDE68A' },
   wave: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 3, height: BAR_H },
   barItem: {
