@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Animated, Easing, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { colors, radius, spacing } from '../theme/tokens';
+import { colors, motion, radius, spacing } from '../theme/tokens';
 
 interface Props {
   visible: boolean;
@@ -43,14 +43,14 @@ export default function ConfirmModal({
       Animated.parallel([
         Animated.timing(scrim, {
           toValue: 1,
-          duration: 200,
-          easing: Easing.bezier(0.4, 0, 0.2, 1),
+          duration: motion.durExit,
+          easing: Easing.bezier(...motion.exit),
           useNativeDriver: Platform.OS !== 'web',
         }),
         Animated.timing(scale, {
           toValue: 1,
-          duration: 260,
-          easing: Easing.bezier(0.65, 0, 0.35, 1),
+          duration: motion.durEnter,
+          easing: Easing.bezier(...motion.enter),
           useNativeDriver: Platform.OS !== 'web',
         }),
       ]).start();

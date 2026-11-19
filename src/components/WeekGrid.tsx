@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 
 import { minutesBetween, shortDate } from '../lib/date';
-import { colors, eventColors, layout, radius } from '../theme/tokens';
+import { colors, eventColors, layout, motion, radius } from '../theme/tokens';
 import type { ScheduleEvent } from '../types';
 
 const SIDEBAR_W = layout.sidebarWidth;
@@ -27,8 +27,8 @@ const EDGE_COMMIT = 84;
 /** 越界时的阻尼：拖 3px 只走 1px */
 const EDGE_RESIST = 3;
 
-/** 换周：两端更慢、最高速更低（时长也拉长到 340ms） */
-const EASE_WEEK = Easing.bezier(0.45, 0, 0.25, 1);
+/** 换周：两端更慢、最高速更低（用统一的 move 曲线） */
+const EASE_WEEK = Easing.bezier(...motion.move);
 /** 回弹 */
 const EASE_BACK = Easing.bezier(0.32, 0.72, 0.3, 1);
 
@@ -199,6 +199,12 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
   const hourCount = compact ? 18 : 24;
   const baseRowH = gridH > 0 ? gridH / hourCount : 0;
 
+  /**
+   * 换周过程中表头显示的是「目标周」。
+   * 否则会这样：表格已经滑到下一周了，表头还写着上周的日期，等数据提交才跳一下。
+   */
+  const [preview, setPreview] = useState(0);
+
   const gridHRef = useRef(0);
   const baseRowHRef = useRef(0);
   baseRowHRef.current = baseRowH;
@@ -228,6 +234,8 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
       pendingReset.current = false;
       offset.setValue(0);
     }
+    // 数据已经换过来了，表头的预览状态可以清掉（内容不变，不会跳）
+    setPreview(0);
   }, [weeks, offset]);
 
   /** 缩放后把滚动位置夹回合法区间 */
@@ -247,6 +255,7 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
 
   const settle = (dir: 1 | -1) => {
     const H = gridHRef.current || 0;
+    setPreview(dir);
     Animated.timing(offset, {
       toValue: -dir * H,
       duration: 340,
@@ -266,6 +275,7 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
   };
 
   const cancelWeek = () => {
+    setPreview(0);
     Animated.timing(offset, {
       toValue: 0,
       duration: 260,
@@ -393,7 +403,8 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
   };
 
   const headH = isNarrow ? 34 : layout.headerHeight;
-  const label = current.label ? `第${current.label}周` : '';
+  const shown = weeks[1 + preview] ?? current;
+  const label = shown.label ? `第${shown.label}周` : '';
   const scrollNeg = Animated.multiply(scrollY, -1);
 
   return (
@@ -411,7 +422,7 @@ export default function WeekGrid({ weeks, events, isThisWeek, onPressEvent, onSw
       <View style={styles.main}>
         <View style={[styles.headRow, { height: headH }]}>
           <View style={{ width: TIME_W }} />
-          {current.dates.map((d) => {
+          {shown.dates.map((d) => {
             const isToday = d === today;
             const day = dayjs(d);
             const weekday = ['日', '一', '二', '三', '四', '五', '六'][day.day()];

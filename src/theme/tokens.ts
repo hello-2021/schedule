@@ -78,9 +78,25 @@ export const typography = {
 
 /**
  * 动效。
- * 展开用 ease-out（起步快、尾巴长），收起比展开快约 100ms，形成"回声感"。
+ *
+ * 全 App 只留三套曲线，别再各写各的：
+ * - enter：进场，快起慢收（东西「出现」用）
+ * - exit：退场，慢起快收（比进场短 100ms，形成回声感）
+ * - move：位置变化，两端慢、中间稳（翻周、滚时间轴、回弹用）
+ *
+ * 判断标准：如果动画改的是「出现了 / 消失了」，用 enter/exit；
+ * 如果改的是「从 A 移动到 B」，用 move。
  */
 export const motion = {
+  enter: [0.22, 1, 0.36, 1] as const,
+  exit: [0.4, 0, 1, 1] as const,
+  move: [0.45, 0, 0.25, 1] as const,
+
+  durEnter: 300,
+  durExit: 200,
+  durMove: 340,
+
+  /** 旧名保留，逐步迁移 */
   easeOut: [0.22, 1, 0.36, 1] as const,
   easeInOut: [0.4, 0, 0.2, 1] as const,
 

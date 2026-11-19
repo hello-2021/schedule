@@ -1,5 +1,5 @@
 import dayjs from 'dayjs';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -13,7 +13,7 @@ import {
 
 import type { Draft } from '../lib/fallback';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, eventColors, radius, spacing } from '../theme/tokens';
+import { colors, eventColors, motion, radius, spacing } from '../theme/tokens';
 
 interface Props {
   visible: boolean;
@@ -41,17 +41,23 @@ const DOT: Record<string, string> = {
 export default function ResultSheet({ visible, drafts, onClose, onConfirm, onRemove }: Props) {
   const insets = useSafeAreaInsets();
   const slide = useRef(new Animated.Value(0)).current;
+  /** 退场播完再卸载 */
+  const [mounted, setMounted] = useState(visible);
 
   useEffect(() => {
+    if (visible) setMounted(true);
+    const c = visible ? motion.enter : motion.exit;
     Animated.timing(slide, {
       toValue: visible ? 1 : 0,
-      duration: visible ? 340 : 240,
-      easing: Easing.bezier(0.65, 0, 0.35, 1),
+      duration: visible ? motion.durEnter : motion.durExit,
+      easing: Easing.bezier(c[0], c[1], c[2], c[3]),
       useNativeDriver: Platform.OS !== 'web',
-    }).start();
+    }).start(({ finished }) => {
+      if (finished && !visible) setMounted(false);
+    });
   }, [visible, slide]);
 
-  if (!visible) return null;
+  if (!mounted) return null;
 
   const translateY = slide.interpolate({ inputRange: [0, 1], outputRange: [420, 0] });
 

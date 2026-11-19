@@ -13,7 +13,7 @@ import {
 
 import ConfirmModal from './ConfirmModal';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, eventColors, radius, spacing, typography } from '../theme/tokens';
+import { colors, eventColors, motion, radius, spacing, typography } from '../theme/tokens';
 import type { EventKind, EventSource, ScheduleEvent } from '../types';
 
 interface Props {
@@ -78,8 +78,8 @@ export default function EventDetail({ event, onClose, onDelete }: Props) {
       setMounted(true);
       Animated.timing(slide, {
         toValue: 1,
-        duration: 320,
-        easing: Easing.bezier(0.65, 0, 0.35, 1),
+        duration: motion.durEnter,
+        easing: Easing.bezier(...motion.enter),
         useNativeDriver: Platform.OS !== 'web',
       }).start();
       return;
@@ -88,8 +88,8 @@ export default function EventDetail({ event, onClose, onDelete }: Props) {
     // 退场：播完再卸载
     Animated.timing(slide, {
       toValue: 0,
-      duration: 220,
-      easing: Easing.bezier(0.4, 0, 1, 1),
+      duration: motion.durExit,
+      easing: Easing.bezier(...motion.exit),
       useNativeDriver: Platform.OS !== 'web',
     }).start(() => {
       setMounted(false);

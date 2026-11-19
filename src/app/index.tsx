@@ -30,7 +30,7 @@ import { parseImage, parseText } from '../lib/parse';
 import { mondayOf, weekDates, weekNumber, weekOfYear } from '../lib/date';
 import { useVoice } from '../lib/voice';
 import { deriveCapability, selectByDate, useAppStore } from '../store/events';
-import { colors, interaction, radius, spacing } from '../theme/tokens';
+import { colors, interaction, motion, radius, spacing } from '../theme/tokens';
 import type { ScheduleEvent } from '../types';
 
 const TOAST_KEY = 'schedule:welcome-toast-shown';
@@ -79,6 +79,19 @@ export default function HomeScreen() {
   const [busy, setBusy] = useState(false);
   /** 正在调起相册（含等 Modal 关闭的那段空窗） */
   const [picking, setPicking] = useState(false);
+  /** 加载提示的透明度：进出都淡，不要「啪」地出现 */
+  const loadingOp = useRef(new Animated.Value(0)).current;
+  const loading = picking || (busy && !showPrompt);
+
+  useEffect(() => {
+    const c = loading ? motion.enter : motion.exit;
+    Animated.timing(loadingOp, {
+      toValue: loading ? 1 : 0,
+      duration: loading ? motion.durEnter : motion.durExit,
+      easing: Easing.bezier(c[0], c[1], c[2], c[3]),
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  }, [loading, loadingOp]);
 
   /* 语音 */
   const [recording, setRecording] = useState(false);
@@ -466,16 +479,17 @@ export default function HomeScreen() {
       </Pressable>
 
       {/* 加载提示：调相册和识别截图时都要有回应，不能让人对着一张静止的表格等 */}
-      {picking || (busy && !showPrompt) ? (
-        <View style={styles.loadingWrap} pointerEvents="none">
+      <Animated.View
+        style={[styles.loadingWrap, { opacity: loadingOp }]}
+        pointerEvents="none"
+      >
           <View style={styles.loadingCard}>
             <ActivityIndicator color={colors.primary} />
             <Text style={styles.loadingText}>
               {picking ? '正在打开相册…' : '正在识别截图…'}
             </Text>
           </View>
-        </View>
-      ) : null}
+      </Animated.View>
 
       {/* 不在本周时，正下方浮出「回到本周」 */}
       {!isThisWeek ? <BackToNow bottom={bottomInset} onPress={() => setWeekOffset(0)} /> : null}
@@ -708,7 +722,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderRadius: radius.lg,
-    backgroundColor: 'rgba(255,255,255,0.96)',
+    backgroundColor: '#FFFFFF',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.outline,
     ...Platform.select({

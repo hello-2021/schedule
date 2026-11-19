@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 
-import { colors, radius, spacing } from '../theme/tokens';
+import { colors, motion, radius, spacing } from '../theme/tokens';
 
 interface Props {
   visible: boolean;
@@ -36,31 +36,38 @@ export default function PromptModal({
   const [text, setText] = useState('');
   /** 系统 Modal 的 fade 是线性的，这里自己控制缓动和位移 */
   const enter = useRef(new Animated.Value(0)).current;
+  /** 退场播完再卸载 Modal */
+  const [mounted, setMounted] = useState(visible);
 
   useEffect(() => {
     if (visible) {
+      setMounted(true);
       setText('');
       enter.setValue(0);
       Animated.timing(enter, {
         toValue: 1,
-        duration: 260,
-        easing: Easing.bezier(0.22, 1, 0.36, 1),
+        duration: motion.durEnter,
+        easing: Easing.bezier(...motion.enter),
         useNativeDriver: true,
       }).start();
       return;
     }
     Animated.timing(enter, {
       toValue: 0,
-      duration: 160,
-      easing: Easing.bezier(0.4, 0, 1, 1),
+      duration: motion.durExit,
+      easing: Easing.bezier(...motion.exit),
       useNativeDriver: true,
-    }).start();
+    }).start(({ finished }) => {
+      if (finished) setMounted(false);
+    });
   }, [visible, enter]);
+
+  if (!mounted) return null;
 
   const ok = text.trim().length > 0 && !busy;
 
   return (
-    <Modal transparent visible={visible} animationType="none" onRequestClose={onCancel}>
+    <Modal transparent visible={mounted} animationType="none" onRequestClose={onCancel}>
       <KeyboardAvoidingView
         style={styles.fill}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}

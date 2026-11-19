@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { colors, radius, spacing, typography } from '../theme/tokens';
+import { colors, motion, radius, spacing, typography } from '../theme/tokens';
 import type { EventKind } from '../types';
 
 const KINDS: Array<{ key: EventKind; label: string; color: string }> = [
@@ -47,6 +47,8 @@ interface Props {
 export default function AddCard({ visible, onClose, onSave, onPickImage, onChat }: Props) {
   const insets = useSafeAreaInsets();
   const slide = useRef(new Animated.Value(0)).current;
+  /** 关的时候先播退场再卸载，不然卡片是「啪」一下消失的 */
+  const [mounted, setMounted] = useState(visible);
   /** 键盘顶起来的高度（负值向上），自己动画，不用 KeyboardAvoidingView */
   const kb = useRef(new Animated.Value(0)).current;
   const [title, setTitle] = useState('');
@@ -58,17 +60,27 @@ export default function AddCard({ visible, onClose, onSave, onPickImage, onChat 
 
   useEffect(() => {
     if (visible) {
+      setMounted(true);
       Animated.timing(slide, {
         toValue: 1,
-        duration: 280,
-        easing: Easing.bezier(0.65, 0, 0.35, 1),
+        duration: motion.durEnter,
+        easing: Easing.bezier(...motion.enter),
         useNativeDriver: Platform.OS !== 'web',
       }).start();
-    } else {
-      slide.setValue(0);
-      // 关掉时把键盘位移一起清掉，下次打开不会从半空掉下来
-      kb.setValue(0);
+      return;
     }
+    Animated.timing(slide, {
+      toValue: 0,
+      duration: motion.durExit,
+      easing: Easing.bezier(...motion.exit),
+      useNativeDriver: Platform.OS !== 'web',
+    }).start(({ finished }) => {
+      if (finished) {
+        setMounted(false);
+        // 关掉时把键盘位移一起清掉，下次打开不会从半空掉下来
+        kb.setValue(0);
+      }
+    });
   }, [visible, slide, kb]);
 
   /**
@@ -121,10 +133,10 @@ export default function AddCard({ visible, onClose, onSave, onPickImage, onChat 
     setPlace('');
   };
 
-  if (!visible) return null;
+  if (!mounted) return null;
 
   return (
-    <Modal transparent animationType="none" visible={visible} onRequestClose={onClose}>
+    <Modal transparent animationType="none" visible={mounted} onRequestClose={onClose}>
       <View style={styles.fill}>
         <Animated.View style={[styles.scrim, { opacity: slide }]} pointerEvents="box-none">
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
