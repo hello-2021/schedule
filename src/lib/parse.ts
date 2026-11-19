@@ -24,6 +24,8 @@ function contextOf(courses: Course[]) {
   return {
     today: now.format('YYYY-MM-DD'),
     weekday: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.day()],
+    // 精确到秒 + 时区偏移：模型才能算「半小时后」「今晚十点」这种相对时间
+    nowText: now.format('YYYY-MM-DD HH:mm:ss Z'),
     courses,
   };
 }

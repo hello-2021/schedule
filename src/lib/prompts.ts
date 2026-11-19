@@ -30,6 +30,8 @@ export interface ParseContext {
   today: string;
   /** '周二' */
   weekday: string;
+  /** '2026-11-19 08:24:53 +08:00'，精确到秒：用户会说「半小时后」「今晚」 */
+  nowText: string;
   courses: Array<{ name: string; aliases: string[] }>;
 }
 
@@ -66,7 +68,8 @@ export function buildParseSystem(ctx: ParseContext): string {
   return `
 你是一个日程信息抽取器。把用户给的一段文字，变成结构化的日程事件。
 
-今天是 ${ctx.today}（${ctx.weekday}）。
+现在是 ${ctx.nowText}（${ctx.weekday}）。
+今天的日期是 ${ctx.today}。用户说「半小时后」「今晚」「明早」时，都以这个时刻为基准推算。
 
 ## 输出方式
 接口已开启 JSON 输出模式。你只输出一个 JSON 对象，不要代码块，不要解释文字，不要前后缀。
@@ -100,7 +103,8 @@ export function buildVisionSystem(ctx: ParseContext): string {
   return `
 你要从截图里读出日程信息。截图可能来自：教务系统的考试安排表、班级群通知、课程表、老师发的 Excel、手写便签。
 
-今天是 ${ctx.today}（${ctx.weekday}）。
+现在是 ${ctx.nowText}（${ctx.weekday}）。
+今天的日期是 ${ctx.today}。截图里的「今天 / 明天 / 下周三」都以这个时刻为基准换算成绝对日期。
 
 ## 输出方式
 接口已开启 JSON 输出模式。只输出一个 JSON 对象，不要代码块，不要解释。
