@@ -21,6 +21,7 @@ interface Props {
   event: ScheduleEvent | null;
   onClose: () => void;
   onDelete: (id: string) => void;
+  onEdit: (e: ScheduleEvent) => void;
 }
 
 const SOURCE_LABEL: Record<EventSource, string> = {
@@ -65,7 +66,7 @@ function kindColor(kind: EventKind) {
  * 那样组件被卸载，退场动画根本没机会播。
  * 所以内部维护 mounted + shown：event 变 null 时先播动画，播完再卸载。
  */
-export default function EventDetail({ event, onClose, onDelete }: Props) {
+export default function EventDetail({ event, onClose, onDelete, onEdit }: Props) {
   const insets = useSafeAreaInsets();
   const slide = useRef(new Animated.Value(0)).current;
   const [mounted, setMounted] = useState(false);
@@ -161,12 +162,20 @@ export default function EventDetail({ event, onClose, onDelete }: Props) {
         </ScrollView>
 
         <View style={[styles.bottom, { paddingBottom: insets.bottom + 12 }]}>
-          <Pressable
-            onPress={() => setConfirmOpen(true)}
-            style={({ pressed }) => [styles.danger, pressed && styles.dangerPressed]}
-          >
-            <Text style={styles.dangerText}>删除这条</Text>
-          </Pressable>
+          <View style={styles.actions}>
+            <Pressable
+              onPress={() => onEdit(shown)}
+              style={({ pressed }) => [styles.edit, pressed && { opacity: 0.75 }]}
+            >
+              <Text style={styles.editText}>编辑</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setConfirmOpen(true)}
+              style={({ pressed }) => [styles.danger, pressed && styles.dangerPressed]}
+            >
+              <Text style={styles.dangerText}>删除这条</Text>
+            </Pressable>
+          </View>
         </View>
       </Animated.View>
 
@@ -252,7 +261,18 @@ const styles = StyleSheet.create({
   origText: { ...typography.caption, color: colors.onSurface2, lineHeight: 18 },
 
   bottom: { paddingHorizontal: spacing.lg, paddingTop: 8, paddingBottom: 26 },
+  actions: { flexDirection: 'row', gap: spacing.sm },
+  edit: {
+    width: 88,
+    height: 42,
+    borderRadius: radius.md,
+    backgroundColor: colors.primaryContainer,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editText: { fontSize: 14, color: colors.onPrimaryContainer, fontWeight: '600' },
   danger: {
+    flex: 1,
     height: 42,
     borderRadius: radius.md,
     borderWidth: 1,

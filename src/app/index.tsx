@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AddCard, { type DraftEvent } from '../components/AddCard';
 import ConfirmModal from '../components/ConfirmModal';
 import EventDetail from '../components/EventDetail';
+import EventEdit from '../components/EventEdit';
 import PromptModal from '../components/PromptModal';
 import OverlapSheet from '../components/OverlapSheet';
 import ResultSheet from '../components/ResultSheet';
@@ -58,6 +59,7 @@ export default function HomeScreen() {
   const addCandidates = useAppStore((s) => s.addCandidates);
   const confirm = useAppStore((s) => s.confirm);
   const removeEvent = useAppStore((s) => s.removeEvent);
+  const updateEvent = useAppStore((s) => s.updateEvent);
 
   const cap = useMemo(() => deriveCapability(aiConfig), [aiConfig]);
   const voice = useVoice();
@@ -114,6 +116,8 @@ export default function HomeScreen() {
 
   /* 详情 */
   const [selected, setSelected] = useState<ScheduleEvent | null>(null);
+  /* 编辑中的事件 */
+  const [editing, setEditing] = useState<ScheduleEvent | null>(null);
   /* 完全重叠的日程：网格里只画一格，点开列全部 */
   const [overlapList, setOverlapList] = useState<ScheduleEvent[]>([]);
 
@@ -598,9 +602,22 @@ export default function HomeScreen() {
       <EventDetail
         event={selected}
         onClose={() => setSelected(null)}
+        onEdit={(e) => {
+          setSelected(null);
+          setEditing(e);
+        }}
         onDelete={(id) => {
           removeEvent(id);
           setSelected(null);
+        }}
+      />
+
+      <EventEdit
+        event={editing}
+        onClose={() => setEditing(null)}
+        onSave={(patch) => {
+          if (editing) updateEvent(editing.id, patch);
+          setEditing(null);
         }}
       />
 
