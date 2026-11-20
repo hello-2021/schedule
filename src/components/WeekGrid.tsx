@@ -12,13 +12,6 @@ import {
   View,
 } from 'react-native';
 
-import Reanimated, {
-  Easing as REasing,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
-
 import { normalizeTime, shortDate } from '../lib/date';
 import { colors, eventColors, layout } from '../theme/tokens';
 import type { ScheduleEvent } from '../types';
@@ -535,13 +528,6 @@ export default function WeekGrid({
   const shownIsThisWeek = isThisWeek;
 
   const gridHRef = useRef(0);
-  /**
-   * 换周位移放在 UI 线程：
-   * 之前用 RN 的 Animated + useNativeDriver:false，每帧都要从 JS 推一个值过桥，
-   * 手跟不上、松手后的长尾也会掉帧。改成 shared value 之后，
-   * 手势写值、补间、归零都只在 UI 线程算，JS 卡一下也不影响这一帧。
-   */
-  const offset = useSharedValue(0);
   const pressRef = useRef(onPressEvent);
   pressRef.current = onPressEvent;
   const overlapRef = useRef(onPressOverlap);
@@ -553,50 +539,21 @@ export default function WeekGrid({
     setGridH(h);
   };
 
-  /**
-   * 最简单直接的换周：
-   * 手指拖动时跟着走，松手判断方向后**立刻归零并换数据**，中间不补间。
-   *
-   * 为什么不在归零前做一段滑到位动画：位移动画和「换数据」是两件事，
-   * 只要它们不在同一次提交里，就会有一帧「旧位移 + 新内容」或反过来，
-   * 看起来就是闪。直接归零 + 换数据，渲染出来只差一帧内容，没有错位。
-   */
-  const settle = (dir: 1 | -1) => {
-    offset.value = 0;
-    onSwipeWeek?.(dir);
-  };
 
-  const cancelWeek = () => {
-    offset.value = withTiming(0, { duration: 320, easing: REasing.bezier(0.3, 1.3, 0.5, 1) });
-  };
 
   const pan = useMemo(
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_, g) =>
           Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
-        onPanResponderMove: (_, g) => {
-          // 1:1 跟手，但最多拖出一屏
-          const H = gridHRef.current || 0;
-          offset.value = Math.max(-H, Math.min(H, g.dy));
-        },
         onPanResponderRelease: (_, g) => {
-          // 只看速度：停住 / 划得慢 → 平滑滑回；短促一甩 → 按方向翻页
-          if (Math.abs(g.vy) > FLICK_VY) {
-            settle(g.vy < 0 ? 1 : -1);
-            return;
-          }
-          cancelWeek();
+          // 最简单的一版：只按甩动方向换周，拖动过程不做位移，也就没有错位可言
+          if (Math.abs(g.vy) > FLICK_VY) onSwipeWeek?.(g.vy < 0 ? 1 : -1);
         },
-        onPanResponderTerminate: cancelWeek,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
-
-  const pagesStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: offset.value }],
-  }));
 
   const headH = isNarrow ? 30 : layout.headerHeight;
 
@@ -650,10 +607,10 @@ export default function WeekGrid({
               </View>
 
               <View style={styles.gridClip}>
-                <Reanimated.View
+                <View
                   shouldRasterizeIOS
                   renderToHardwareTextureAndroid
-                  style={[styles.pages, { height: gridH * 3, top: -gridH }, pagesStyle]}
+                  style={[styles.pages, { height: gridH * 3, top: -gridH }]}
                 >
                   <WeekPages
                     weeks={weeks}
@@ -668,7 +625,7 @@ export default function WeekGrid({
                     selectedIds={selectedIds ?? EMPTY_IDS}
                     onToggle={onToggleSelect ?? noop}
                   />
-                </Reanimated.View>
+                </View>
               </View>
             </>
           ) : null}
