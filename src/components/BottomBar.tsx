@@ -32,6 +32,9 @@ interface Props {
   onSettings: () => void;
   onSelect: () => void;
   onDelete: () => void;
+  /** 多选时全选当前这一页的日程 */
+  onSelectAll: () => void;
+  allSelected: boolean;
   onBackToNow: () => void;
   onDone: () => void;
   onAdd: () => void;
@@ -97,6 +100,8 @@ function BottomBar({
   onSettings,
   onSelect,
   onDelete,
+  onSelectAll,
+  allSelected,
   onBackToNow,
   onDone,
   onAdd,
@@ -140,6 +145,19 @@ function BottomBar({
           >
             <Cell label="选择" onPress={voiceActive ? noop : onSelect}>
               <View style={styles.bracket} />
+            </Cell>
+          </Animated.View>
+        ) : null}
+
+        {selecting ? (
+          <Animated.View
+            layout={layout}
+            entering={FadeIn.duration(160)}
+            exiting={FadeOut.duration(120)}
+            style={[styles.slot, styles.slotDivider]}
+          >
+            <Cell label={allSelected ? '取消全选' : '全选'} active={allSelected} onPress={onSelectAll}>
+              <View style={[styles.checkAll, allSelected && styles.checkAllOn]} />
             </Cell>
           </Animated.View>
         ) : null}
@@ -297,6 +315,16 @@ const styles = StyleSheet.create({
     borderColor: colors.onSurface2,
   },
   bracketActive: { borderColor: colors.primary, backgroundColor: colors.primary },
+  /* 全选：两圈叠起来的方框，选中后填主色 */
+  checkAll: {
+    width: 14,
+    height: 14,
+    borderRadius: 3,
+    borderWidth: 1.2,
+    borderColor: colors.onSurface2,
+    borderStyle: 'dashed',
+  },
+  checkAllOn: { borderStyle: 'solid', borderColor: colors.primary, backgroundColor: colors.primaryContainer },
 
   /* 删除：一条细十字，和整体线语言一致 */
   cross: { width: 12, height: 12, alignItems: 'center', justifyContent: 'center' },

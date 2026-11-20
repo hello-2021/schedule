@@ -78,21 +78,13 @@ export default function MicroWheel({ values, index, onChange, width = 32, rowHei
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index]);
 
-  const lo = Math.max(0, index - 2);
-  const hi = Math.min(values.length - 1, index + 2);
-  const rows = useMemo(
-    () => Array.from({ length: hi - lo + 1 }, (_, k) => lo + k),
-    [lo, hi],
-  );
+  // 全部值都渲染：滚动时不会出现「窗口重建」的跳变，遮罩负责上下渐隐
+  const rows = useMemo(() => values.map((_, i) => i), [values.length]);
 
   /** 视口 3 行；把第 index 行对到中间那一格 */
   const translateY = useMemo(
-    () =>
-      Animated.subtract(
-        new Animated.Value((VIEWPORT_ROWS - 1) / 2 * rowHeight + lo * rowHeight),
-        offset,
-      ),
-    [lo, offset, rowHeight],
+    () => Animated.subtract(new Animated.Value(((VIEWPORT_ROWS - 1) / 2) * rowHeight), offset),
+    [offset, rowHeight],
   );
 
   return (
@@ -106,6 +98,18 @@ export default function MicroWheel({ values, index, onChange, width = 32, rowHei
           </View>
         ))}
       </Animated.View>
+      {/* 上下遮罩：越靠边越淡，做出滚轮渐隐的边界 */}
+      <View pointerEvents="none" style={styles.maskTop}>
+        {[0.82, 0.56, 0.28].map((o, i) => (
+          <View key={i} style={[styles.maskLayer, { backgroundColor: `rgba(255,255,255,${o})` }]} />
+        ))}
+      </View>
+      <View pointerEvents="none" style={styles.maskBottom}>
+        {[0.28, 0.56, 0.82].map((o, i) => (
+          <View key={i} style={[styles.maskLayer, { backgroundColor: `rgba(255,255,255,${o})` }]} />
+        ))}
+      </View>
+
       {/* 中间选中那一格的底纹 */}
       <View
         pointerEvents="none"
@@ -120,6 +124,9 @@ const styles = StyleSheet.create({
   row: { alignItems: 'center', justifyContent: 'center' },
   item: { fontSize: 13, color: '#B9B9C6', fontVariant: ['tabular-nums'] },
   itemActive: { color: colors.onSurface, fontWeight: '600' },
+  maskTop: { position: 'absolute', left: 0, right: 0, top: 0, height: 18, zIndex: 2 },
+  maskBottom: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 18, zIndex: 2 },
+  maskLayer: { flex: 1 },
   band: {
     position: 'absolute',
     left: 0,

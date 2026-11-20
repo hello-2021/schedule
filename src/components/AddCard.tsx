@@ -179,7 +179,6 @@ export default function AddCard({ visible, onClose, onSave, onPickImage, onChat,
               onChangeText={setTitle}
               placeholder="要做什么"
               placeholderTextColor="#BEBECB"
-              autoFocus
             />
           </View>
 

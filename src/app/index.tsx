@@ -165,6 +165,31 @@ export default function HomeScreen() {
     });
   }, []);
 
+  /** 当前这一页（本周视图里正在看的那一周）的全部日程 id */
+  const thisWeekIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const d of weeks[1]?.dates ?? []) {
+      for (const e of byDate[d] ?? []) ids.add(e.id);
+    }
+    return ids;
+  }, [weeks, byDate]);
+
+  const allThisWeekSelected =
+    thisWeekIds.size > 0 && [...thisWeekIds].every((id) => selectedIds.has(id));
+
+  const toggleSelectAllThisWeek = useCallback(() => {
+    setSelectedIds((prev) => {
+      const ids = [...thisWeekIds];
+      const all = ids.length > 0 && ids.every((id) => prev.has(id));
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (all) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
+  }, [thisWeekIds]);
+
   const exitSelect = useCallback(() => {
     setSelectMode(false);
     setSelectedIds(new Set());
@@ -308,6 +333,8 @@ export default function HomeScreen() {
    * Android 没有 onDismiss，用一个短兜底定时器。
    */
   const pendingPick = useRef(false);
+  /** 同理：等添加卡片退场后再弹「说一句话」 */
+  const pendingChat = useRef(false);
 
   const runPickImage = async () => {
     pendingPick.current = false;
@@ -349,6 +376,22 @@ export default function HomeScreen() {
 
   const onCardDismiss = () => {
     if (pendingPick.current) void runPickImage();
+    if (pendingChat.current) {
+      pendingChat.current = false;
+      setShowPrompt(true);
+    }
+  };
+
+  const openChat = () => {
+    if (!requireKey()) return;
+    pendingChat.current = true;
+    setShowAdd(false);
+    setTimeout(() => {
+      if (pendingChat.current) {
+        pendingChat.current = false;
+        setShowPrompt(true);
+      }
+    }, Platform.OS === 'ios' ? 600 : 120);
   };
 
   /* ---------------- 一句话 ---------------- */
@@ -601,6 +644,8 @@ export default function HomeScreen() {
           setSelectMode(true);
         }}
         onDelete={askDeleteSelected}
+        onSelectAll={toggleSelectAllThisWeek}
+        allSelected={allThisWeekSelected}
         onBackToNow={() => setWeekOffset(0)}
         onDone={exitSelect}
         onAdd={() => setShowAdd(true)}
@@ -629,12 +674,7 @@ export default function HomeScreen() {
         onSave={save}
         onPickImage={pickImage}
         onDismiss={onCardDismiss}
-        onChat={() => {
-          if (!requireKey()) return;
-          // 同理：等卡片 dismiss 完再弹下一个 Modal
-          setShowAdd(false);
-          setTimeout(() => setShowPrompt(true), Platform.OS === 'ios' ? 320 : 60);
-        }}
+        onChat={openChat}
       />
 
       <PromptModal
