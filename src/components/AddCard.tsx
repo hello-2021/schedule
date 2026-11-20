@@ -79,6 +79,8 @@ export default function AddCard({
    */
   const height = useRef(new Animated.Value(0)).current;
   const heightKnown = useRef(false);
+  /** 还没量到内容高度前，容器不设高度（交给内容撑开），否则卡片会是 0 高 */
+  const [hasHeight, setHasHeight] = useState(false);
   const pendingResize = useRef(false);
 
   const onContentLayout = (e: { nativeEvent: { layout: { height: number } } }) => {
@@ -87,6 +89,7 @@ export default function AddCard({
     if (!heightKnown.current) {
       heightKnown.current = true;
       height.setValue(h);
+      setHasHeight(true);
       return;
     }
     if (!pendingResize.current) return;
@@ -241,7 +244,7 @@ export default function AddCard({
             ]}
             pointerEvents="box-none"
           >
-            <Animated.View style={[styles.cardClip, { height }]}>
+            <Animated.View style={[styles.cardClip, hasHeight ? { height } : null]}>
           <View style={styles.card} onLayout={onContentLayout}>
           <Text style={styles.title}>添加日程</Text>
           <Text style={styles.sub}>直接填，或让下面的入口帮你填</Text>

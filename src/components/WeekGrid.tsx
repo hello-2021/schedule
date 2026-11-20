@@ -1,5 +1,5 @@
 import dayjs from 'dayjs';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -11,14 +11,6 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-
-import Reanimated, {
-  Easing as REasing,
-  runOnJS,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
 
 import { normalizeTime, shortDate } from '../lib/date';
 import { colors, eventColors, layout } from '../theme/tokens';
@@ -39,7 +31,7 @@ const FLICK_VY = 0.3;
  * 换周与滚轮共用同一条曲线：两端缓、中间稍快，收尾柔和。
  * 控制点取自 iOS 的 easeInEaseOut 手感（起势快、末端长尾）。
  */
-const SWIPE_EASE = REasing.bezier(0.34, 0.72, 0.06, 1);
+const SWIPE_EASE = Easing.bezier(0.34, 0.72, 0.06, 1);
 
 /** '#RRGGBB' + 透明度 → rgba 字符串；用来做淡化的边框 */
 function alpha(hex: string, a: number): string {
@@ -551,9 +543,15 @@ export default function WeekGrid({
    * 必然闪出一帧旧内容。现在反过来：先换数据，再让新内容从
    * 甩动方向滑进来（位移 28pt + 淡入），全程只有一份内容，没有错位可言。
    */
-  const enter = useSharedValue(0);
-  /** 待入场的甩动方向：等新的三页数据真正到位后再播动画 */
-  const pendingDir = useRef<1 | -1 | 0>(0);
+  /**
+   * 真实跟手的三页位移。
+   *
+   * 松手后动画滑到相邻整页 → 回调里换数据 → useLayoutEffect 在新内容
+   * 提交前把位移归零。归零和内容切换落在同一次渲染里，
+   * 所以不会出现「归零了但内容还没换」的那一帧。
+   */
+  const offset = useRef(new Animated.Value(0)).current;
+  const pendingReset = useRef(false);
   const pressRef = useRef(onPressEvent);
   pressRef.current = onPressEvent;
   const overlapRef = useRef(onPressOverlap);
@@ -573,38 +571,45 @@ export default function WeekGrid({
         onMoveShouldSetPanResponder: (_, g) =>
           Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
         onPanResponderMove: (_, g) => {
-          // 只做 1/6 的轻微跟随，给一点"抓住了"的反馈，不真的翻页
-          enter.value = Math.max(-22, Math.min(22, g.dy / 6));
+          // 1:1 跟手，最多拖出一屏
+          const H = gridHRef.current || 0;
+          offset.setValue(Math.max(-H, Math.min(H, g.dy)));
         },
         onPanResponderRelease: (_, g) => {
-          if (Math.abs(g.vy) > FLICK_VY) {
-            const dir: 1 | -1 = g.vy < 0 ? 1 : -1;
-            pendingDir.current = dir;
-            onSwipeWeek?.(dir);
-          } else {
-            enter.value = withTiming(0, { duration: 200, easing: SWIPE_EASE });
+          const H = gridHRef.current || 0;
+          const far = Math.abs(g.dy) > H * 0.22;
+          if (Math.abs(g.vy) > FLICK_VY || far) {
+            const dir: 1 | -1 = g.vy !== 0 ? (g.vy < 0 ? 1 : -1) : g.dy < 0 ? 1 : -1;
+            const speed = Math.min(1, Math.abs(g.vy) / 1.6);
+            Animated.timing(offset, {
+              toValue: -dir * H,
+              duration: Math.round(300 - 90 * speed),
+              easing: SWIPE_EASE,
+              useNativeDriver: false,
+            }).start(() => {
+              pendingReset.current = true;
+              onSwipeWeek?.(dir);
+            });
+            return;
           }
+          Animated.timing(offset, {
+            toValue: 0,
+            duration: 240,
+            easing: SWIPE_EASE,
+            useNativeDriver: false,
+          }).start();
         },
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 
-  useEffect(() => {
-    const dir = pendingDir.current;
-    if (!dir) return;
-    pendingDir.current = 0;
-    // 新数据已经渲染，从甩动来的方向滑进来
-    enter.value = dir > 0 ? -28 : 28;
-    enter.value = withTiming(0, { duration: 260, easing: SWIPE_EASE });
+  useLayoutEffect(() => {
+    if (!pendingReset.current) return;
+    pendingReset.current = false;
+    offset.setValue(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [weeks]);
-
-  const pagesStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: enter.value }],
-    // 位移越大越淡，回来时自然恢复
-    opacity: 1 - Math.min(Math.abs(enter.value) / 100, 0.28),
-  }));
 
   const headH = isNarrow ? 30 : layout.headerHeight;
 
@@ -658,10 +663,13 @@ export default function WeekGrid({
               </View>
 
               <View style={styles.gridClip}>
-                <Reanimated.View
+                <Animated.View
                   shouldRasterizeIOS
                   renderToHardwareTextureAndroid
-                  style={[styles.pages, { height: gridH * 3, top: -gridH }, pagesStyle]}
+                  style={[
+                    styles.pages,
+                    { height: gridH * 3, top: -gridH, transform: [{ translateY: offset }] },
+                  ]}
                 >
                   <WeekPages
                     weeks={weeks}
@@ -676,7 +684,7 @@ export default function WeekGrid({
                     selectedIds={selectedIds ?? EMPTY_IDS}
                     onToggle={onToggleSelect ?? noop}
                   />
-                </Reanimated.View>
+                </Animated.View>
               </View>
             </>
           ) : null}
