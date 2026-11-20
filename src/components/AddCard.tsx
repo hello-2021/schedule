@@ -1,11 +1,6 @@
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
-import Animated2, {
-  Easing as REasing,
-  FadeIn,
-  FadeOut,
-  LinearTransition,
-} from 'react-native-reanimated';
+import Animated2, { Easing as REasing, LinearTransition } from 'react-native-reanimated';
 import {
   Animated,
   Easing,
@@ -73,7 +68,34 @@ export default function AddCard({
    * iOS 会拒绝第二次 present，表现就是闪一下消失。现在就地切换，不换 Modal。
    */
   const [mode, setMode] = useState<'form' | 'chat'>('form');
+  /** 新旧两种形态的透明度：切过去先淡出、换形态后再淡入 */
+  const contentFade = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    contentFade.setValue(0);
+    Animated.timing(contentFade, {
+      toValue: 1,
+      duration: 200,
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
   const [sentence, setSentence] = useState('');
+  /**
+   * 形态切换的淡入淡出：
+   * 先淡出 140ms → 换形态 → 由上面的 effect 淡入 200ms。
+   * 不用 entering/exiting 是因为退场中的旧内容仍占布局，
+   * 卡片会先被撑高再缩回，看起来像「先变高再上移」。
+   */
+
+  const switchMode = (next: 'form' | 'chat') => {
+    if (next === mode) return;
+    Animated.timing(contentFade, {
+      toValue: 0,
+      duration: 140,
+      useNativeDriver: Platform.OS !== 'web',
+    }).start(() => setMode(next));
+  };
   /** 关的时候先播退场再卸载，不然卡片是「啪」一下消失的 */
   const [mounted, setMounted] = useState(visible);
   /** 键盘顶起来的高度（负值向上），自己动画，不用 KeyboardAvoidingView */
@@ -195,11 +217,7 @@ export default function AddCard({
           <Text style={styles.sub}>直接填，或让下面的入口帮你填</Text>
 
           {mode === 'form' ? (
-            <Animated2.View
-              key="form"
-              entering={FadeIn.duration(200)}
-              exiting={FadeOut.duration(120)}
-            >
+            <Animated.View style={[styles.formBlock, { opacity: contentFade }]}>
           <View style={styles.field}>
             <Text style={styles.label}>标题</Text>
             <TextInput
@@ -270,7 +288,7 @@ export default function AddCard({
               <Text style={styles.auxText}>图片识别</Text>
             </Pressable>
             <Pressable
-              onPress={() => setMode('chat')}
+              onPress={() => switchMode('chat')}
               style={({ pressed }) => [styles.aux, pressed && styles.auxPressed]}
             >
               <Text style={styles.auxIcon}>◉</Text>
@@ -285,16 +303,11 @@ export default function AddCard({
           >
             <Text style={styles.saveText}>保存</Text>
           </Pressable>
-            </Animated2.View>
+            </Animated.View>
           ) : null}
 
           {mode === 'chat' ? (
-            <Animated2.View
-              key="chat"
-              entering={FadeIn.duration(200)}
-              exiting={FadeOut.duration(120)}
-              style={styles.chatBox}
-            >
+            <Animated.View style={[styles.chatBox, { opacity: contentFade }]}>
               <Text style={styles.label}>自然语言添加</Text>
               <TextInput
                 style={styles.chatInput}
@@ -307,8 +320,8 @@ export default function AddCard({
               <View style={styles.chatActions}>
                 <Pressable
                   onPress={() => {
-                    setMode('form');
                     setSentence('');
+                    switchMode('form');
                   }}
                   style={({ pressed }) => [styles.chatBtn, pressed && { opacity: 0.6 }]}
                 >
@@ -319,7 +332,6 @@ export default function AddCard({
                     const t = sentence.trim();
                     if (!t) return;
                     setSentence('');
-                    setMode('form');
                     onSentence?.(t);
                   }}
                   disabled={!sentence.trim()}
@@ -333,7 +345,7 @@ export default function AddCard({
                   <Text style={[styles.chatBtnText, styles.chatBtnTextPrimary]}>解析</Text>
                 </Pressable>
               </View>
-            </Animated2.View>
+            </Animated.View>
           ) : null}
         </Animated2.View>
           </Animated.View>
@@ -426,6 +438,8 @@ const styles = StyleSheet.create({
   auxIcon: { fontSize: 13, color: colors.primary },
   auxText: { fontSize: 12.5, color: colors.onPrimaryContainer, fontWeight: '500' },
 
+  /** 表单块：卡片原来的 gap 在包裹层上，这里要补回来，否则控件会挤在一起 */
+  formBlock: { gap: spacing.md },
   chatBox: { gap: 6, marginTop: 2 },
   chatInput: {
     minHeight: 72,

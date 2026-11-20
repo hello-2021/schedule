@@ -200,7 +200,6 @@ export default function VoiceBar({
       style={[
         styles.bar,
         inline && styles.barInline,
-        cancelling && styles.barDanger,
         {
           right: inline ? 0 : right,
           bottom: inline ? 0 : bottom,
@@ -218,6 +217,7 @@ export default function VoiceBar({
           ],
           transformOrigin: 'right bottom',
         },
+        cancelling && styles.barDanger,
       ]}
     >
       {transcribing ? (
