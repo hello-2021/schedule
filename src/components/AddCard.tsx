@@ -45,15 +45,29 @@ interface Props {
   onSave: (d: DraftEvent) => void;
   /** 从截图识别：交给父组件选图 + 解析 */
   onPickImage?: () => void;
-  /** 用一句话生成：交给父组件弹输入框 */
-  onChat?: () => void;
+  /** 用一句话生成：在本卡片内直接输入，提交后交回父组件解析 */
+  onSentence?: (text: string) => void;
   /** 卡片真正退场后回调（iOS 的 Modal 才有 onDismiss）：用来接着弹系统相册 */
   onDismiss?: () => void;
 }
 
-export default function AddCard({ visible, onClose, onSave, onPickImage, onChat, onDismiss }: Props) {
+export default function AddCard({
+  visible,
+  onClose,
+  onSave,
+  onPickImage,
+  onSentence,
+  onDismiss,
+}: Props) {
   const insets = useSafeAreaInsets();
   const slide = useRef(new Animated.Value(0)).current;
+  /**
+   * 卡片内两种形态：表单 / 一句话。
+   * 之前「说一句话」是关掉卡片再弹另一个 Modal，两个 Modal 前后脚出现，
+   * iOS 会拒绝第二次 present，表现就是闪一下消失。现在就地切换，不换 Modal。
+   */
+  const [mode, setMode] = useState<'form' | 'chat'>('form');
+  const [sentence, setSentence] = useState('');
   /** 关的时候先播退场再卸载，不然卡片是「啪」一下消失的 */
   const [mounted, setMounted] = useState(visible);
   /** 键盘顶起来的高度（负值向上），自己动画，不用 KeyboardAvoidingView */
@@ -241,13 +255,56 @@ export default function AddCard({ visible, onClose, onSave, onPickImage, onChat,
               <Text style={styles.auxText}>图片识别</Text>
             </Pressable>
             <Pressable
-              onPress={onChat}
+              onPress={() => setMode('chat')}
               style={({ pressed }) => [styles.aux, pressed && styles.auxPressed]}
             >
               <Text style={styles.auxIcon}>◉</Text>
               <Text style={styles.auxText}>说一句话</Text>
             </Pressable>
           </View>
+
+          {mode === 'chat' ? (
+            <View style={styles.chatBox}>
+              <Text style={styles.label}>说一句话</Text>
+              <TextInput
+                style={styles.chatInput}
+                value={sentence}
+                onChangeText={setSentence}
+                placeholder="下周三下午三点开组会，在博五 302"
+                placeholderTextColor="#BEBECB"
+                multiline
+              />
+              <View style={styles.chatActions}>
+                <Pressable
+                  onPress={() => {
+                    setMode('form');
+                    setSentence('');
+                  }}
+                  style={({ pressed }) => [styles.chatBtn, pressed && { opacity: 0.6 }]}
+                >
+                  <Text style={styles.chatBtnText}>返回</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    const t = sentence.trim();
+                    if (!t) return;
+                    setSentence('');
+                    setMode('form');
+                    onSentence?.(t);
+                  }}
+                  disabled={!sentence.trim()}
+                  style={({ pressed }) => [
+                    styles.chatBtn,
+                    styles.chatBtnPrimary,
+                    !sentence.trim() && { opacity: 0.45 },
+                    pressed && { opacity: 0.85 },
+                  ]}
+                >
+                  <Text style={[styles.chatBtnText, styles.chatBtnTextPrimary]}>解析</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
 
           <Pressable
             onPress={save}
@@ -345,6 +402,31 @@ const styles = StyleSheet.create({
   auxPressed: { backgroundColor: colors.primaryContainer, borderColor: 'transparent' },
   auxIcon: { fontSize: 13, color: colors.primary },
   auxText: { fontSize: 12.5, color: colors.onPrimaryContainer, fontWeight: '500' },
+
+  chatBox: { gap: 6, marginTop: 2 },
+  chatInput: {
+    minHeight: 72,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.outline,
+    backgroundColor: colors.surface2,
+    padding: 10,
+    fontSize: 14,
+    color: colors.onSurface,
+    textAlignVertical: 'top',
+  },
+  chatActions: { flexDirection: 'row', gap: 8 },
+  chatBtn: {
+    flex: 1,
+    height: 38,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface2,
+  },
+  chatBtnPrimary: { backgroundColor: colors.primary },
+  chatBtnText: { fontSize: 14, color: colors.onSurface2 },
+  chatBtnTextPrimary: { color: '#fff', fontWeight: '600' },
 
   save: {
     height: 42,

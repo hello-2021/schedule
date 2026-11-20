@@ -22,7 +22,6 @@ import BottomBar from '../components/BottomBar';
 import ConfirmModal from '../components/ConfirmModal';
 import EventDetail from '../components/EventDetail';
 import EventEdit from '../components/EventEdit';
-import PromptModal from '../components/PromptModal';
 import OverlapSheet from '../components/OverlapSheet';
 import ResultSheet from '../components/ResultSheet';
 import VoiceBar from '../components/VoiceBar';
@@ -94,7 +93,6 @@ export default function HomeScreen() {
   /* 解析流程 */
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [showResult, setShowResult] = useState(false);
-  const [showPrompt, setShowPrompt] = useState(false);
   const [busy, setBusy] = useState(false);
   /**
    * 相册调起中。
@@ -104,7 +102,7 @@ export default function HomeScreen() {
   const [pickOpening, setPickOpening] = useState(false);
   /** 加载提示的透明度：进出都淡，不要「啪」地出现 */
   const loadingOp = useRef(new Animated.Value(0)).current;
-  const loading = pickOpening || (busy && !showPrompt);
+  const loading = pickOpening || busy;
 
   useEffect(() => {
     const c = loading ? motion.enter : motion.exit;
@@ -333,8 +331,6 @@ export default function HomeScreen() {
    * Android 没有 onDismiss，用一个短兜底定时器。
    */
   const pendingPick = useRef(false);
-  /** 同理：等添加卡片退场后再弹「说一句话」 */
-  const pendingChat = useRef(false);
 
   const runPickImage = async () => {
     pendingPick.current = false;
@@ -376,22 +372,6 @@ export default function HomeScreen() {
 
   const onCardDismiss = () => {
     if (pendingPick.current) void runPickImage();
-    if (pendingChat.current) {
-      pendingChat.current = false;
-      setShowPrompt(true);
-    }
-  };
-
-  const openChat = () => {
-    if (!requireKey()) return;
-    pendingChat.current = true;
-    setShowAdd(false);
-    setTimeout(() => {
-      if (pendingChat.current) {
-        pendingChat.current = false;
-        setShowPrompt(true);
-      }
-    }, Platform.OS === 'ios' ? 600 : 120);
   };
 
   /* ---------------- 一句话 ---------------- */
@@ -399,7 +379,6 @@ export default function HomeScreen() {
     setBusy(true);
     try {
       const ds = await parseText(text, aiConfig, settings.courses, profile?.summary);
-      setShowPrompt(false);
       setDrafts(ds);
       setShowResult(true);
     } catch (e) {
@@ -674,15 +653,10 @@ export default function HomeScreen() {
         onSave={save}
         onPickImage={pickImage}
         onDismiss={onCardDismiss}
-        onChat={openChat}
-      />
-
-      <PromptModal
-        visible={showPrompt}
-        title="说一句话就行"
-        busy={busy}
-        onCancel={() => setShowPrompt(false)}
-        onSubmit={submitSentence}
+        onSentence={(text) => {
+          setShowAdd(false);
+          void submitSentence(text);
+        }}
       />
 
       <ResultSheet
