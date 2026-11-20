@@ -1,79 +1,92 @@
-import { useEffect, useRef } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useMemo, useRef } from 'react';
+import { PanResponder, StyleSheet, Text, View } from 'react-native';
 
 import { colors } from '../theme/tokens';
 
 /**
- * 微型横向滚轮。
+ * 微型滚轮：上下拖动手势切换数值。
  *
- * 为什么是横向：卡片本身是纵向可滚的（编辑页在 ScrollView 里），
- * 纵向滚轮会和卡片抢手势；横向滚轮不会，滑动方向天然分开。
+ * 用 PanResponder 而不是 ScrollView：
+ * 卡片本身可纵向滚动，两个纵向 ScrollView 嵌套在 iOS 上会互相抢手势，
+ * 之前那版就因此出过问题。这里不做真正的滚动，只按拖动距离换算步数——
+ * 拖动 -20pt 就上一个值，+20pt 就下一个值，松手自然停在当前值上。
  *
- * 为什么这么矮：它要嵌在原来那一行 30pt 的输入框里，不能把布局撑高。
- * 中间是当前值，左右各露出一半，提示「还能滑」。
+ * 高度 44，三行：上一个是淡的、当前是深的、下一个是淡的，一看就知道能上下滑。
  */
 interface Props {
   values: string[];
   index: number;
   onChange: (i: number) => void;
-  /** 单个值的格子宽度，数字越长给得越宽 */
-  itemWidth?: number;
-  height?: number;
+  width?: number;
+  /** 每拖动多少 pt 换一个值 */
+  step?: number;
 }
 
-export default function MicroWheel({
-  values,
-  index,
-  onChange,
-  itemWidth = 32,
-  height = 30,
-}: Props) {
-  const ref = useRef<{ scrollTo?: (o: { x: number; animated?: boolean }) => void } | null>(null);
+export default function MicroWheel({ values, index, onChange, width = 32, step = 20 }: Props) {
+  // 手势过程放在 ref 里，避免每次 move 都重建 responder
+  const startIndex = useRef(0);
+  const lastEmitted = useRef(-1);
 
-  useEffect(() => {
-    const id = setTimeout(() => {
-      ref.current?.scrollTo?.({ x: index * itemWidth, animated: false });
-    }, 0);
-    return () => clearTimeout(id);
-    // 只在挂载时对齐一次，后续交给手势
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 2 && Math.abs(g.dy) > Math.abs(g.dx),
+        onPanResponderGrant: () => {
+          startIndex.current = index;
+          lastEmitted.current = index;
+        },
+        onPanResponderMove: (_, g) => {
+          const delta = -Math.round(g.dy / step);
+          const next = Math.max(0, Math.min(values.length - 1, startIndex.current + delta));
+          if (next !== lastEmitted.current) {
+            lastEmitted.current = next;
+            onChange(next);
+          }
+        },
+        onPanResponderTerminationRequest: () => false,
+      }),
+    // index / values 变了要重建，否则闭包里的起始值会过期
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    [index, values.length, step],
+  );
+
+  const prev = values[index - 1];
+  const cur = values[index];
+  const next = values[index + 1];
 
   return (
-    <View style={{ height, width: itemWidth, overflow: 'hidden' }}>
-      <ScrollView
-        ref={ref as never}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        snapToInterval={itemWidth}
-        decelerationRate="fast"
-        directionalLockEnabled
-        contentContainerStyle={{ paddingHorizontal: 0 }}
-        onMomentumScrollEnd={(e) => {
-          const i = Math.round(e.nativeEvent.contentOffset.x / itemWidth);
-          if (i !== index && i >= 0 && i < values.length) onChange(i);
-        }}
-        onScrollEndDrag={(e) => {
-          const i = Math.round(e.nativeEvent.contentOffset.x / itemWidth);
-          if (i !== index && i >= 0 && i < values.length) onChange(i);
-        }}
-      >
-        {values.map((v, i) => (
-          <View
-            key={v}
-            style={{ width: itemWidth, height, alignItems: 'center', justifyContent: 'center' }}
-          >
-            <Text style={[styles.item, i === index && styles.itemActive]} numberOfLines={1}>
-              {v}
-            </Text>
-          </View>
-        ))}
-      </ScrollView>
+    <View style={[styles.wrap, { width }]} {...pan.panHandlers}>
+      <Text style={styles.side} numberOfLines={1}>
+        {prev ?? ''}
+      </Text>
+      <Text style={styles.cur} numberOfLines={1}>
+        {cur}
+      </Text>
+      <Text style={styles.side} numberOfLines={1}>
+        {next ?? ''}
+      </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  item: { fontSize: 13, color: '#B9B9C6', fontVariant: ['tabular-nums'] },
-  itemActive: { color: colors.onSurface, fontWeight: '600' },
+  wrap: {
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  side: {
+    fontSize: 10,
+    lineHeight: 13,
+    color: '#C2C2CE',
+    fontVariant: ['tabular-nums'],
+  },
+  cur: {
+    fontSize: 15,
+    lineHeight: 18,
+    fontWeight: '600',
+    color: colors.onSurface,
+    fontVariant: ['tabular-nums'],
+  },
 });

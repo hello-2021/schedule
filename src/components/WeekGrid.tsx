@@ -34,6 +34,16 @@ const TIME_W = 18;
 /** |vy| 超过它才算「想翻页」，慢拖和停住都不翻 */
 const FLICK_VY = 0.3;
 
+/** '#RRGGBB' + 透明度 → rgba 字符串；用来做淡化的边框 */
+function alpha(hex: string, a: number): string {
+  const h = hex.replace('#', '');
+  if (h.length !== 6) return hex;
+  const r = parseInt(h.slice(0, 2), 16);
+  const g = parseInt(h.slice(2, 4), 16);
+  const b = parseInt(h.slice(4, 6), 16);
+  return `rgba(${r},${g},${b},${a})`;
+}
+
 /** 多选参数缺省时的稳定引用，避免每次渲染都换新 Set 把 memo 打穿 */
 const EMPTY_IDS: Set<string> = new Set();
 const noop = () => {};
@@ -399,33 +409,51 @@ const WeekPages = memo(function WeekPages({
                             top: b.top,
                             height: b.height,
                             borderColor: c.fg,
+                            // 底边压淡：它只是时间范围的收口，不需要和左右边一样重
+                            borderBottomColor: alpha(c.fg, 0.35),
                             backgroundColor: selected ? 'rgba(79,70,229,0.14)' : 'transparent',
                             opacity: pressed ? 0.7 : 1,
                           },
                           selected && styles.blockSelected,
                         ]}
                       >
-                        {showTitle ? (
-                          <View style={styles.labelMask}>
+                      </Pressable>
+                    );
+                  })}
+
+                  {/* 文字单独一层：越靠下的日程文字越靠上，避免被下一块的底边压住 */}
+                  {layout.bars.map((b, i) => {
+                    if (!b.showTitle || b.height < 8) return null;
+                    const c = colorOf(b.e);
+                    const showPlace = b.height >= 18 && !!b.e.location;
+                    return (
+                      <View
+                        key={`label-${b.key}`}
+                        pointerEvents="none"
+                        style={[
+                          styles.barLabel,
+                          { top: b.top + 1, zIndex: 10 + i },
+                        ]}
+                      >
+                        <View style={styles.labelMask}>
+                          <Text
+                            style={[styles.blockTitle, { color: c.fg }]}
+                            numberOfLines={1}
+                            ellipsizeMode="tail"
+                          >
+                            {b.e.title}
+                          </Text>
+                          {showPlace ? (
                             <Text
-                              style={[styles.blockTitle, { color: c.fg }]}
+                              style={[styles.blockMeta, { color: c.fg }]}
                               numberOfLines={1}
                               ellipsizeMode="tail"
                             >
-                              {b.e.title}
+                              {b.e.location}
                             </Text>
-                            {showPlace ? (
-                              <Text
-                                style={[styles.blockMeta, { color: c.fg }]}
-                                numberOfLines={1}
-                                ellipsizeMode="tail"
-                              >
-                                {b.e.location}
-                              </Text>
-                            ) : null}
-                          </View>
-                        ) : null}
-                      </Pressable>
+                          ) : null}
+                        </View>
+                      </View>
                     );
                   })}
 
@@ -722,6 +750,8 @@ const styles = StyleSheet.create({
   },
   /** 多选态：加粗边框，和普通空心块区分 */
   blockSelected: { borderWidth: 2 },
+  /** 文字层：绝对定位在日程块之上，不受块的 overflow 裁切 */
+  barLabel: { position: 'absolute', left: 2, right: 2 },
   /** 文字遮罩：用底色盖住文字背后的格线与边框，只让文字露出来 */
   labelMask: {
     alignSelf: 'flex-start',
