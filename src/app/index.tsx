@@ -32,6 +32,7 @@ import type { Draft } from '../lib/fallback';
 import { parseImage, parseText } from '../lib/parse';
 import { mondayOf, weekDates, weekNumber, weekOfYear } from '../lib/date';
 import { useVoice } from '../lib/voice';
+import { describeConflicts, findConflicts } from '../lib/conflict';
 import { deriveCapability, selectByDate, useAppStore } from '../store/events';
 import { colors, motion, radius, spacing } from '../theme/tokens';
 import type { ScheduleEvent } from '../types';
@@ -260,22 +261,42 @@ export default function HomeScreen() {
   };
 
   /* ---------------- 手填 ---------------- */
+  /** 保存前查冲突：有重叠就提醒一次，确认了才写 */
+  const saveWithConflictCheck = (drafts: DraftEvent[], done: () => void) => {
+    const all = useAppStore.getState().events;
+    const hits = drafts.flatMap((d) => findConflicts({ id: '', date: d.date, startTime: d.startTime, endTime: d.endTime }, all));
+    if (hits.length === 0) {
+      done();
+      return;
+    }
+    const unique = Array.from(new Map(hits.map((h) => [h.id, h])).values());
+    showAlert(
+      '和已有日程时间重叠',
+      `${describeConflicts(unique)}\n\n仍然要加进去吗？`,
+      done,
+      '仍然添加',
+      { cancelText: '取消', danger: true },
+    );
+  };
+
   const save = (d: DraftEvent) => {
-    const ids = addCandidates([
-      {
-        title: d.title,
-        kind: d.kind,
-        date: d.date,
-        startTime: d.startTime,
-        endTime: d.endTime,
-        location: d.location,
-        source: 'manual',
-        sourceText: '手动创建',
-        confidence: 1,
-      },
-    ]);
-    ids.forEach((id) => confirm(id));
-    setShowAdd(false);
+    saveWithConflictCheck([d], () => {
+      const ids = addCandidates([
+        {
+          title: d.title,
+          kind: d.kind,
+          date: d.date,
+          startTime: d.startTime,
+          endTime: d.endTime,
+          location: d.location,
+          source: 'manual',
+          sourceText: '手动创建',
+          confidence: 1,
+        },
+      ]);
+      ids.forEach((id) => confirm(id));
+      setShowAdd(false);
+    });
   };
 
   /* ---------------- 截图识别 ---------------- */
@@ -486,13 +507,15 @@ export default function HomeScreen() {
       setShowResult(false);
       return;
     }
-    const ids = addCandidates(kept);
-    ids.forEach((id) => confirm(id));
-    setShowResult(false);
-    setDrafts([]);
-    const first = dayjs(kept[0].date);
-    const diffWeeks = first.startOf('week').diff(dayjs().startOf('week'), 'week');
-    setWeekOffset(diffWeeks);
+    saveWithConflictCheck(kept, () => {
+      const ids = addCandidates(kept);
+      ids.forEach((id) => confirm(id));
+      setShowResult(false);
+      setDrafts([]);
+      const first = dayjs(kept[0].date);
+      const diffWeeks = first.startOf('week').diff(dayjs().startOf('week'), 'week');
+      setWeekOffset(diffWeeks);
+    });
   };
 
   const swipeWeek = useCallback((delta: 1 | -1) => {

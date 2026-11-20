@@ -184,17 +184,17 @@ export default function AddCard({ visible, onClose, onSave, onPickImage, onChat,
           </View>
 
           <View style={styles.row}>
-            <View style={[styles.field, { width: 110 }]}>
+            <View style={[styles.field, { width: 116 }]}>
               <Text style={styles.label}>日期</Text>
               <DateField value={date} onChange={setDate} />
             </View>
             {/* 截止只有「什么时候到点」，没有时长，所以不显示结束 */}
-            <View style={[styles.field, { width: 84 }]}>
+            <View style={[styles.field, { width: 92 }]}>
               <Text style={styles.label}>{kind === 'deadline' ? '截止' : '开始'}</Text>
               <TimeField value={start} onChange={setStart} />
             </View>
             {kind === 'deadline' ? null : (
-              <View style={[styles.field, { width: 84 }]}>
+              <View style={[styles.field, { width: 92 }]}>
                 <Text style={styles.label}>结束</Text>
                 <TimeField value={end} onChange={setEnd} />
               </View>

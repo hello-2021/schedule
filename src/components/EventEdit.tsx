@@ -152,16 +152,16 @@ export default function EventEdit({ event, onClose, onSave }: Props) {
             </View>
 
             <View style={styles.row}>
-              <View style={[styles.field, { width: 110 }]}>
+              <View style={[styles.field, { width: 116 }]}>
                 <Text style={styles.label}>日期</Text>
                 <DateField value={date} onChange={setDate} />
               </View>
-              <View style={[styles.field, { width: 84 }]}>
+              <View style={[styles.field, { width: 92 }]}>
                 <Text style={styles.label}>{isDeadline ? '截止' : '开始'}</Text>
                 <TimeField value={start} onChange={setStart} />
               </View>
               {isDeadline ? null : (
-                <View style={[styles.field, { width: 84 }]}>
+                <View style={[styles.field, { width: 92 }]}>
                   <Text style={styles.label}>结束</Text>
                   <TimeField value={end} onChange={setEnd} />
                 </View>

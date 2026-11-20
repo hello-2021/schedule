@@ -26,20 +26,20 @@ export default function TimeField({ value, onChange }: { value: string; onChange
         values={HOURS}
         index={h}
         onChange={(i) => onChange(`${HOURS[i]}:${MINUTES[m]}`)}
-        width={26}
+        itemWidth={32}
       />
       <Text style={styles.sep}>:</Text>
       <MicroWheel
         values={MINUTES}
         index={m}
         onChange={(i) => onChange(`${HOURS[h]}:${MINUTES[i]}`)}
-        width={26}
+        itemWidth={32}
       />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', height: 44 },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', height: 30 },
   sep: { fontSize: 12, color: colors.onSurface2, marginHorizontal: 1 },
 });
