@@ -33,6 +33,26 @@ const FLICK_VY = 0.3;
  */
 const SWIPE_EASE = Easing.bezier(0.34, 0.72, 0.06, 1);
 
+/** 一天的分段结果（layoutDay 的返回类型，抽到模块级供子组件复用） */
+type BarItem = {
+  kind: 'bar';
+  key: string;
+  e: ScheduleEvent;
+  top: number;
+  height: number;
+  showTitle: boolean;
+};
+type ZoneItem = {
+  kind: 'zone';
+  key: string;
+  members: ScheduleEvent[];
+  top: number;
+  height: number;
+  identical: boolean;
+};
+type DayLayout = { bars: BarItem[]; zones: ZoneItem[]; totalH: number };
+const EMPTY_LAYOUT: DayLayout = { bars: [], zones: [], totalH: 0 };
+
 /** '#RRGGBB' + 透明度 → rgba 字符串；用来做淡化的边框 */
 function alpha(hex: string, a: number): string {
   const h = hex.replace('#', '');
@@ -181,6 +201,161 @@ function WeekLabel({
 }
 
 /** 三页网格。memo 固定住：换周时只有表头在变，这三页不该跟着重画 */
+/**
+ * 单页（一周）。
+ *
+ * 拆出来并 memo：换周时三页都要重画，但**多选切换只有中间那页需要重画**。
+ * 不拆的话 selectedIds 一变三页整棵子树都重建，真机上能感到一顿。
+ */
+const WeekPageView = memo(function WeekPageView({
+  wk,
+  dayLayouts,
+  rowH,
+  hourCount,
+  gridH,
+  pressRef,
+  overlapRef,
+  selectMode,
+  selectedIds,
+  onToggle,
+  interactive,
+}: {
+  wk: WeekPage;
+  dayLayouts: Map<string, DayLayout>;
+  rowH: number;
+  hourCount: number;
+  gridH: number;
+  pressRef: React.MutableRefObject<((e: ScheduleEvent) => void) | undefined>;
+  overlapRef: React.MutableRefObject<((list: ScheduleEvent[]) => void) | undefined>;
+  selectMode: boolean;
+  selectedIds: Set<string>;
+  onToggle: (members: ScheduleEvent[]) => void;
+  interactive: boolean;
+}) {
+  return (
+    <View style={{ height: gridH }} pointerEvents={interactive ? 'auto' : 'none'}>
+    <View
+      key={wk.dates[0]}
+      style={{ height: gridH }}
+      pointerEvents={interactive ? 'auto' : 'none'}
+    >
+      {/* 横线整宽画一次，不再每列每格都画：168 个格子 → 24 条线 */}
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        {Array.from({ length: hourCount }, (_, h) => (
+          <View key={h} style={[styles.hLine, { height: rowH }]} />
+        ))}
+      </View>
+
+      <View style={styles.gridRow}>
+        {wk.dates.map((d, idx) => {
+          const layout = dayLayouts.get(d) ?? EMPTY_LAYOUT;
+          return (
+            <View key={d} style={[styles.dayCol, idx > 0 && styles.dayColBorder]}>
+              {/* 日程：按时间段切好的矩形；重叠段不填色，只画虚线框 */}
+              {layout.bars.map((b) => {
+                const c = colorOf(b.e);
+                const selected = selectMode && selectedIds.has(b.e.id);
+                const showTitle = b.showTitle && b.height >= 8;
+                const showPlace = showTitle && b.height >= 18 && !!b.e.location;
+                return (
+                  <Pressable
+                    key={b.key}
+                    onPress={() => {
+                      if (selectMode) onToggle([b.e]);
+                      else pressRef.current?.(b.e);
+                    }}
+                    style={({ pressed }) => [
+                      styles.block,
+                      {
+                        top: b.top,
+                        height: b.height,
+                        borderColor: c.fg,
+                        // 左右两侧压到 45%，底边更淡（18%）：上边保持实色作为起点
+                        borderLeftColor: alpha(c.fg, 0.45),
+                        borderRightColor: alpha(c.fg, 0.45),
+                        borderBottomColor: alpha(c.fg, 0.18),
+                        backgroundColor: selected ? 'rgba(79,70,229,0.14)' : 'transparent',
+                        opacity: pressed ? 0.7 : 1,
+                      },
+                      selected && styles.blockSelected,
+                    ]}
+                  >
+                  </Pressable>
+                );
+              })}
+
+              {/* 文字单独一层：越靠下的日程文字越靠上，避免被下一块的底边压住 */}
+              {layout.bars.map((b, i) => {
+                if (!b.showTitle || b.height < 8) return null;
+                const c = colorOf(b.e);
+                const showPlace = b.height >= 18 && !!b.e.location;
+                return (
+                  <View
+                    key={`label-${b.key}`}
+                    pointerEvents="none"
+                    style={[
+                      styles.barLabel,
+                      { top: b.top + 1, zIndex: 10 + i },
+                    ]}
+                  >
+                    <View style={styles.labelMask}>
+                      <Text
+                        style={[styles.blockTitle, { color: c.fg }]}
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
+                      >
+                        {b.e.title}
+                      </Text>
+                      {showPlace ? (
+                        <Text
+                          style={[styles.blockMeta, { color: c.fg }]}
+                          numberOfLines={1}
+                          ellipsizeMode="tail"
+                        >
+                          {b.e.location}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </View>
+                );
+              })}
+
+              {layout.zones.map((z) => (
+                <Pressable
+                  key={z.key}
+                  onPress={() => {
+                    if (selectMode) onToggle(z.members);
+                    else overlapRef.current?.(z.members);
+                  }}
+                  style={({ pressed }) => [
+                    styles.zone,
+                    {
+                      top: z.top,
+                      height: z.height,
+                      backgroundColor: z.identical ? '#EDEDF4' : 'transparent',
+                      opacity: pressed ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  {z.identical ? (
+                    <View style={styles.blockInner}>
+                      <Text style={styles.zoneTitle} numberOfLines={1}>
+                        重叠 {z.members.length}
+                      </Text>
+                    </View>
+                  ) : null}
+                </Pressable>
+              ))}
+            </View>
+          );
+        })}
+      </View>
+    </View>
+
+    </View>
+  );
+});
+
 const WeekPages = memo(function WeekPages({
   weeks,
   events,
@@ -361,7 +536,7 @@ const WeekPages = memo(function WeekPages({
 
   /** 每天的分段只跟数据、行高有关；选中态变化时不必重算 */
   const dayLayouts = useMemo(() => {
-    const map = new Map<string, ReturnType<typeof layoutDay>>();
+    const map = new Map<string, DayLayout>();
     for (const wk of weeks) {
       for (const d of wk.dates) map.set(d, layoutDay(events[d] ?? []));
     }
@@ -371,124 +546,20 @@ const WeekPages = memo(function WeekPages({
   return (
     <>
       {weeks.map((wk, pageIndex) => (
-        <View
+        <WeekPageView
           key={wk.dates[0]}
-          style={{ height: gridH }}
-          pointerEvents={pageIndex === 1 ? 'auto' : 'none'}
-        >
-          {/* 横线整宽画一次，不再每列每格都画：168 个格子 → 24 条线 */}
-          <View style={StyleSheet.absoluteFill} pointerEvents="none">
-            {Array.from({ length: hourCount }, (_, h) => (
-              <View key={h} style={[styles.hLine, { height: rowH }]} />
-            ))}
-          </View>
-
-          <View style={styles.gridRow}>
-            {wk.dates.map((d, idx) => {
-              const list = events[d] ?? [];
-              const layout = dayLayouts.get(d) ?? layoutDay(list);
-              return (
-                <View key={d} style={[styles.dayCol, idx > 0 && styles.dayColBorder]}>
-                  {/* 日程：按时间段切好的矩形；重叠段不填色，只画虚线框 */}
-                  {layout.bars.map((b) => {
-                    const c = colorOf(b.e);
-                    const selected = selectMode && selectedIds.has(b.e.id);
-                    const showTitle = b.showTitle && b.height >= 8;
-                    const showPlace = showTitle && b.height >= 18 && !!b.e.location;
-                    return (
-                      <Pressable
-                        key={b.key}
-                        onPress={() => {
-                          if (selectMode) onToggle([b.e]);
-                          else pressRef.current?.(b.e);
-                        }}
-                        style={({ pressed }) => [
-                          styles.block,
-                          {
-                            top: b.top,
-                            height: b.height,
-                            borderColor: c.fg,
-                            // 左右两侧压到 45%，底边更淡（18%）：上边保持实色作为起点
-                            borderLeftColor: alpha(c.fg, 0.45),
-                            borderRightColor: alpha(c.fg, 0.45),
-                            borderBottomColor: alpha(c.fg, 0.18),
-                            backgroundColor: selected ? 'rgba(79,70,229,0.14)' : 'transparent',
-                            opacity: pressed ? 0.7 : 1,
-                          },
-                          selected && styles.blockSelected,
-                        ]}
-                      >
-                      </Pressable>
-                    );
-                  })}
-
-                  {/* 文字单独一层：越靠下的日程文字越靠上，避免被下一块的底边压住 */}
-                  {layout.bars.map((b, i) => {
-                    if (!b.showTitle || b.height < 8) return null;
-                    const c = colorOf(b.e);
-                    const showPlace = b.height >= 18 && !!b.e.location;
-                    return (
-                      <View
-                        key={`label-${b.key}`}
-                        pointerEvents="none"
-                        style={[
-                          styles.barLabel,
-                          { top: b.top + 1, zIndex: 10 + i },
-                        ]}
-                      >
-                        <View style={styles.labelMask}>
-                          <Text
-                            style={[styles.blockTitle, { color: c.fg }]}
-                            numberOfLines={1}
-                            ellipsizeMode="tail"
-                          >
-                            {b.e.title}
-                          </Text>
-                          {showPlace ? (
-                            <Text
-                              style={[styles.blockMeta, { color: c.fg }]}
-                              numberOfLines={1}
-                              ellipsizeMode="tail"
-                            >
-                              {b.e.location}
-                            </Text>
-                          ) : null}
-                        </View>
-                      </View>
-                    );
-                  })}
-
-                  {layout.zones.map((z) => (
-                    <Pressable
-                      key={z.key}
-                      onPress={() => {
-                        if (selectMode) onToggle(z.members);
-                        else overlapRef.current?.(z.members);
-                      }}
-                      style={({ pressed }) => [
-                        styles.zone,
-                        {
-                          top: z.top,
-                          height: z.height,
-                          backgroundColor: z.identical ? '#EDEDF4' : 'transparent',
-                          opacity: pressed ? 0.7 : 1,
-                        },
-                      ]}
-                    >
-                      {z.identical ? (
-                        <View style={styles.blockInner}>
-                          <Text style={styles.zoneTitle} numberOfLines={1}>
-                            重叠 {z.members.length}
-                          </Text>
-                        </View>
-                      ) : null}
-                    </Pressable>
-                  ))}
-                </View>
-              );
-            })}
-          </View>
-        </View>
+          wk={wk}
+          dayLayouts={dayLayouts}
+          rowH={rowH}
+          hourCount={hourCount}
+          gridH={gridH}
+          pressRef={pressRef}
+          overlapRef={overlapRef}
+          selectMode={pageIndex === 1 ? selectMode : false}
+          selectedIds={pageIndex === 1 ? selectedIds : EMPTY_IDS}
+          onToggle={pageIndex === 1 ? onToggle : noop}
+          interactive={pageIndex === 1}
+        />
       ))}
     </>
   );
