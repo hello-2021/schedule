@@ -203,32 +203,62 @@ const WeekPages = memo(function WeekPages({
   pressRef: React.MutableRefObject<((e: ScheduleEvent) => void) | undefined>;
   overlapRef: React.MutableRefObject<((list: ScheduleEvent[]) => void) | undefined>;
 }) {
-  /** 同一天里时间上有交集的日程 id（部分重叠，不是完全相同） */
-  const overlapIds = (list: ScheduleEvent[]): Set<string> => {
-    const ids = new Set<string>();
-    const toMin = (t?: string) => {
-      if (!t) return null;
-      const [h, m] = t.split(':').map(Number);
-      return Number.isNaN(h) || Number.isNaN(m) ? null : h * 60 + m;
-    };
+  const toMin = (t?: string) => {
+    if (!t) return null;
+    const [h, m] = t.split(':').map(Number);
+    return Number.isNaN(h) || Number.isNaN(m) ? null : h * 60 + m;
+  };
+
+  /**
+   * 算出一天里「被两条以上日程覆盖」的时间段。
+   *
+   * 判定用严格小于：A 在 9:45 结束、B 在 9:45 开始，算首尾相接，不算重叠。
+   * 端点排序后逐段数覆盖数，覆盖 ≥2 的相邻段并起来就是重叠区。
+   */
+  const overlapLayout = (list: ScheduleEvent[]) => {
     const spans = list
       .map((e) => {
         const st = toMin(e.startTime);
         if (st === null) return null;
-        const en = toMin(e.endTime);
-        return { id: e.id, st, en: en ?? st + 60 };
+        const en = toMin(e.endTime) ?? st + 60;
+        return en > st ? { e, st, en } : null;
       })
-      .filter(Boolean) as Array<{ id: string; st: number; en: number }>;
+      .filter(Boolean) as Array<{ e: ScheduleEvent; st: number; en: number }>;
 
-    for (let i = 0; i < spans.length; i++) {
-      for (let j = i + 1; j < spans.length; j++) {
-        if (spans[i].st < spans[j].en && spans[j].st < spans[i].en) {
-          ids.add(spans[i].id);
-          ids.add(spans[j].id);
-        }
+    const pts = Array.from(new Set(spans.flatMap((s) => [s.st, s.en]))).sort((a, b) => a - b);
+    const zones: Array<{ key: string; members: ScheduleEvent[]; st: number; en: number }> = [];
+    /** 有重叠的整段时间：用来铺一层纯白底，只盖住时间格线，不盖日程 */
+    const bases: Array<{ st: number; en: number }> = [];
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const members = spans.filter((s) => s.st <= a && s.en >= b).map((s) => s.e);
+      if (members.length < 2) continue;
+
+      const key = members
+        .map((m) => m.id)
+        .sort()
+        .join('|');
+      const last = zones[zones.length - 1];
+      if (last && last.key === key && last.en === a) last.en = b;
+      else zones.push({ key: `${a}-${key}`, members, st: a, en: b });
+    }
+    // 聚簇：相交的日程并成一段连续区间
+    const sorted = [...spans].sort((a, b) => a.st - b.st);
+    let cur: { st: number; en: number; n: number } | null = null;
+    for (const sp of sorted) {
+      if (!cur || sp.st >= cur.en) {
+        if (cur && cur.n >= 2) bases.push({ st: cur.st, en: cur.en });
+        cur = { st: sp.st, en: sp.en, n: 1 };
+      } else {
+        cur.n += 1;
+        cur.en = Math.max(cur.en, sp.en);
       }
     }
-    return ids;
+    if (cur && cur.n >= 2) bases.push({ st: cur.st, en: cur.en });
+
+    return { zones, bases };
   };
 
   const blockGeom = (e: ScheduleEvent) => {
@@ -266,9 +296,26 @@ const WeekPages = memo(function WeekPages({
             {wk.dates.map((d, idx) => {
               const list = events[d] ?? [];
               const groups = groupOverlaps(list);
-              const loose = overlapIds(list);
+              const { zones, bases } = overlapLayout(list);
               return (
                 <View key={d} style={[styles.dayCol, idx > 0 && styles.dayColBorder]}>
+                  {/* 纯白底：只盖住这段的重叠区里的时间格线，日程块画在它上面 */}
+                  {bases.map((b) => {
+                    const geom = blockGeom({
+                      ...(list[0] as ScheduleEvent),
+                      startTime: `${String(Math.floor(b.st / 60)).padStart(2, '0')}:${String(b.st % 60).padStart(2, '0')}`,
+                      endTime: `${String(Math.floor(b.en / 60)).padStart(2, '0')}:${String(b.en % 60).padStart(2, '0')}`,
+                    });
+                    if (!geom) return null;
+                    return (
+                      <View
+                        key={`base-${b.st}-${b.en}`}
+                        pointerEvents="none"
+                        style={[styles.zoneBase, { top: geom.top, height: geom.height }]}
+                      />
+                    );
+                  })}
+
                   {groups.map((group) => {
                     const e = group[0];
                     const geom = blockGeom(e);
@@ -287,8 +334,6 @@ const WeekPages = memo(function WeekPages({
                     }
                     const overlap = group.length > 1;
                     const c = overlap ? { bg: '#EDEDF4', fg: '#4B4B57' } : colorOf(e);
-                    /** 部分重叠：白底 + 虚线描边，两个框能互相看见 */
-                    const looseOverlap = !overlap && loose.has(e.id);
 
                     /**
                      * 窄列也要能看到东西：
@@ -309,11 +354,10 @@ const WeekPages = memo(function WeekPages({
                           {
                             top: geom.top,
                             height: geom.height,
-                            backgroundColor: looseOverlap ? 'rgba(255,255,255,0.9)' : c.bg,
+                            backgroundColor: c.bg,
                             opacity: pressed ? 0.7 : 1,
                           },
-                          (overlap || looseOverlap) && styles.blockOverlap,
-                          looseOverlap && { borderColor: c.fg },
+                          overlap && styles.blockOverlap,
                         ]}
                       >
                         {showTitle ? (
@@ -337,6 +381,26 @@ const WeekPages = memo(function WeekPages({
                           </View>
                         ) : null}
                       </Pressable>
+                    );
+                  })}
+
+                  {/* 重叠区：只画虚线框、不填充，底下的色块能透上来；点开列出这一段的所有日程 */}
+                  {zones.map((z) => {
+                    const geom = blockGeom({
+                      ...(z.members[0] as ScheduleEvent),
+                      startTime: `${String(Math.floor(z.st / 60)).padStart(2, '0')}:${String(z.st % 60).padStart(2, '0')}`,
+                      endTime: `${String(Math.floor(z.en / 60)).padStart(2, '0')}:${String(z.en % 60).padStart(2, '0')}`,
+                    });
+                    if (!geom) return null;
+                    return (
+                      <Pressable
+                        key={`zone-${z.key}`}
+                        onPress={() => overlapRef.current?.(z.members)}
+                        style={({ pressed }) => [
+                          styles.zone,
+                          { top: geom.top, height: geom.height, opacity: pressed ? 0.7 : 1 },
+                        ]}
+                      />
                     );
                   })}
                 </View>
@@ -609,6 +673,26 @@ const styles = StyleSheet.create({
   },
   /** 重叠格：加一条虚线边框，让人一眼看出这不是单条日程 */
   blockOverlap: { borderWidth: 1, borderStyle: 'dashed', borderColor: '#B9B9C8' },
+  /** 重叠簇的纯白底：只遮时间格线，日程块盖在它上面 */
+  zoneBase: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    zIndex: 1,
+    backgroundColor: '#FFFFFF',
+  },
+  /** 重叠区：透明 + 虚线，底边更细，避免和上下的日程边界混在一起 */
+  zone: {
+    position: 'absolute',
+    left: 1,
+    right: 1,
+    zIndex: 3,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#8E8E9C',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
   blockInner: { paddingHorizontal: 3, paddingTop: 2, paddingBottom: 1 },
   blockTitle: { fontSize: 7.5, fontWeight: '600', lineHeight: 10 },
   blockMeta: { fontSize: 7, opacity: 0.75, lineHeight: 9 },
