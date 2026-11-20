@@ -60,6 +60,8 @@ export default function SettingsScreen() {
   /** 导入课表：选 .ics → 解析 → 直接落库，结果写在 importMsg 里 */
   const [importing, setImporting] = useState(false);
   const [importMsg, setImportMsg] = useState('');
+  /** 从链接导入 */
+  const [icsUrl, setIcsUrl] = useState('');
 
   const cap = useMemo(() => deriveCapability(aiConfig), [aiConfig]);
 
@@ -123,6 +125,58 @@ export default function SettingsScreen() {
     }
   };
 
+  /** 解析一段 ICS 文本并落库；文件和链接两条路共用 */
+  const importIcsText = (raw: string) => {
+    const icsEvents = parseIcs(raw);
+    if (icsEvents.length === 0) throw new Error('没读出课程，确认内容是课表导出吗');
+    const parsed = toScheduleEvents(icsEvents, {
+      deadline: settings.semesterStart
+        ? dayjs(settings.semesterStart).add(20, 'week').format('YYYY-MM-DD')
+        : undefined,
+    });
+    const courses = coursesFromIcs(icsEvents);
+
+    // 同一份课表重复导入时不要叠出两份：按「课名 + 日期 + 开始时间」去重
+    const key = (e: { title: string; date: string; startTime?: string }) =>
+      `${e.title}|${e.date}|${e.startTime ?? ''}`;
+    const existing = new Set(events.map(key));
+    const fresh = parsed.filter((e) => !existing.has(key(e)));
+    const skipped = parsed.length - fresh.length;
+
+    if (fresh.length > 0) {
+      const ids = addCandidates(fresh);
+      ids.forEach((id) => confirm(id));
+    }
+
+    // 课程名并进 settings.courses，已有别名保留
+    const merged = [...settings.courses];
+    for (const c of courses) {
+      if (!merged.some((m) => m.name === c.name)) merged.push(c);
+    }
+    patchSettings({ courses: merged });
+    setImportMsg(
+      skipped > 0
+        ? `已导入 ${courses.length} 门课、${fresh.length} 场（跳过 ${skipped} 场重复）`
+        : `已导入 ${courses.length} 门课、${fresh.length} 场`,
+    );
+  };
+
+  const importFromUrl = async () => {
+    const url = icsUrl.trim();
+    if (!url) return;
+    setImportMsg('');
+    setImporting(true);
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      importIcsText(await res.text());
+    } catch (e) {
+      setImportMsg(`链接导入失败：${(e as Error)?.message ?? String(e)}`);
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const pickIcs = async () => {
     setImportMsg('');
     try {
@@ -134,41 +188,7 @@ export default function SettingsScreen() {
 
       setImporting(true);
       const raw = await new File(picked.assets[0].uri).text();
-      const icsEvents = parseIcs(raw);
-      if (icsEvents.length === 0) {
-        setImportMsg('这个文件里没读出课程，确认是课表导出的 .ics 吗');
-        return;
-      }
-      const parsed = toScheduleEvents(icsEvents, {
-        deadline: settings.semesterStart
-          ? dayjs(settings.semesterStart).add(20, 'week').format('YYYY-MM-DD')
-          : undefined,
-      });
-      const courses = coursesFromIcs(icsEvents);
-
-      // 同一份课表重复导入时不要叠出两份：按「课名 + 日期 + 开始时间」去重
-      const key = (e: { title: string; date: string; startTime?: string }) =>
-        `${e.title}|${e.date}|${e.startTime ?? ''}`;
-      const existing = new Set(events.map(key));
-      const fresh = parsed.filter((e) => !existing.has(key(e)));
-      const skipped = parsed.length - fresh.length;
-
-      if (fresh.length > 0) {
-        const ids = addCandidates(fresh);
-        ids.forEach((id) => confirm(id));
-      }
-
-      // 课程名并进 settings.courses，已有别名保留
-      const merged = [...settings.courses];
-      for (const c of courses) {
-        if (!merged.some((m) => m.name === c.name)) merged.push(c);
-      }
-      patchSettings({ courses: merged });
-      setImportMsg(
-        skipped > 0
-          ? `已导入 ${courses.length} 门课、${fresh.length} 场（跳过 ${skipped} 场重复）`
-          : `已导入 ${courses.length} 门课、${fresh.length} 场`,
-      );
+      importIcsText(raw);
     } catch (e) {
       setImportMsg(`导入失败：${(e as Error)?.message ?? String(e)}`);
     } finally {
@@ -476,6 +496,29 @@ export default function SettingsScreen() {
             <Text style={styles.meta}>
               矿小助导出的 .ics 可以直接导进来；重复的课会自动按周展开，超出学期 20 周的不要。
             </Text>
+            <TextInput
+              style={styles.input}
+              value={icsUrl}
+              onChangeText={setIcsUrl}
+              placeholder="或粘贴课表链接（http…）"
+              placeholderTextColor="#BEBECB"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            <View style={styles.rowGap}>
+              <Pressable
+                onPress={importFromUrl}
+                disabled={importing || !icsUrl.trim()}
+                style={({ pressed }) => [
+                  styles.ghostBtn,
+                  pressed && { opacity: 0.7 },
+                  (importing || !icsUrl.trim()) && { opacity: 0.45 },
+                ]}
+              >
+                <Text style={styles.ghostBtnText}>{importing ? '读取中…' : '从链接导入'}</Text>
+              </Pressable>
+            </View>
+
             {importMsg ? <Text style={styles.meta}>{importMsg}</Text> : null}
           </View>
 

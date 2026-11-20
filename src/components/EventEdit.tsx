@@ -16,12 +16,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, motion, radius, spacing, typography } from '../theme/tokens';
 import type { EventKind, ScheduleEvent } from '../types';
 
-const KINDS: Array<{ key: EventKind; label: string }> = [
-  { key: 'class', label: '课程' },
-  { key: 'arrangement', label: '安排' },
-  { key: 'exam', label: '考试' },
-  { key: 'deadline', label: '截止' },
-  { key: 'other', label: '其它' },
+const KINDS: Array<{ key: EventKind; label: string; color: string }> = [
+  { key: 'class', label: '课程', color: '#DBEAFE' },
+  { key: 'arrangement', label: '安排', color: '#BAE6FD' },
+  { key: 'exam', label: '考试', color: '#FECACA' },
+  { key: 'deadline', label: '截止', color: '#FDE68A' },
+  { key: 'other', label: '其它', color: '#E5E7EB' },
 ];
 
 interface Props {
@@ -206,6 +206,7 @@ export default function EventEdit({ event, onClose, onSave }: Props) {
                       pressed && { opacity: 0.7 },
                     ]}
                   >
+                    <View style={[styles.kindDot, { backgroundColor: k.color }]} />
                     <Text style={[styles.kindText, on && styles.kindTextOn]}>{k.label}</Text>
                   </Pressable>
                 );
@@ -275,6 +276,8 @@ const styles = StyleSheet.create({
   kind: {
     height: 32,
     paddingHorizontal: 12,
+    flexDirection: 'row',
+    gap: 6,
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: colors.outline,
@@ -282,6 +285,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   kindOn: { backgroundColor: colors.primaryContainer, borderColor: 'transparent' },
+  kindDot: { width: 7, height: 7, borderRadius: 7 },
   kindText: { fontSize: 13, color: colors.onSurface2 },
   kindTextOn: { color: colors.onPrimaryContainer, fontWeight: '600' },
   err: { ...typography.caption, color: colors.danger },

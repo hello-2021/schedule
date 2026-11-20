@@ -215,6 +215,25 @@ export function parseIcs(raw: string): IcsEvent[] {
   return events;
 }
 
+/**
+ * 校区名放到括号里。
+ * 矿小助导出的地点常写成「南湖校区博5-B106」，日历里读起来太长，
+ * 统一成「博5-B106(南湖校区)」。
+ */
+export function normalizeLocation(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const campus = '南湖校区';
+  let s = raw.trim();
+  if (!s.includes(campus)) return s;
+
+  s = s
+    .replace(new RegExp(`[（(]?${campus}[）)]?`, 'g'), ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return s ? `${s}(${campus})` : campus;
+}
+
 /** 把 ICS 事件摊平成可以直接入库的日程（kind=class，source=course-import） */
 export function toScheduleEvents(
   icsEvents: IcsEvent[],
@@ -233,7 +252,7 @@ export function toScheduleEvents(
         date: o.date,
         startTime: o.startTime,
         endTime: e.endTime,
-        location: e.location,
+        location: normalizeLocation(e.location),
         source: 'course-import',
         sourceText: '课表导入',
         confidence: 1,
