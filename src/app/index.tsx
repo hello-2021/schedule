@@ -716,7 +716,7 @@ function VoiceInline(props: {
   transcribing: boolean;
 }) {
   return (
-    <View style={styles.voiceInline}>
+    <View style={[styles.voiceInline, props.cancelling && styles.voiceInlineDanger]}>
       <VoiceBar {...props} inline />
     </View>
   );
@@ -770,6 +770,8 @@ const styles = StyleSheet.create({
   /** 按下去：光照方向翻过来，像真的被按凹 */
 
   voiceInline: { flex: 1, backgroundColor: colors.surface },
+  /** 上滑取消：整条变红，提示用白字，保证看得清 */
+  voiceInlineDanger: { backgroundColor: colors.danger },
   /** 加号槽位：撑满底栏那一格，手势就挂在这里 */
   fabSlot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   addRing: {

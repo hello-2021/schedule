@@ -410,7 +410,9 @@ const WeekPages = memo(function WeekPages({
                             top: b.top,
                             height: b.height,
                             borderColor: c.fg,
-                            // 底边压淡：它只是时间范围的收口，不需要和左右边一样重
+                            // 左右两侧压到 45%，底边更淡（18%）：上边保持实色作为起点
+                            borderLeftColor: alpha(c.fg, 0.45),
+                            borderRightColor: alpha(c.fg, 0.45),
                             borderBottomColor: alpha(c.fg, 0.18),
                             backgroundColor: selected ? 'rgba(79,70,229,0.14)' : 'transparent',
                             opacity: pressed ? 0.7 : 1,

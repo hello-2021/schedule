@@ -261,13 +261,14 @@ export default function VoiceBar({
                 key={i}
                 style={[
                   styles.barItem,
+                  cancelling && styles.barItemDanger,
                   { transform: [{ scaleY: Animated.multiply(base, jitters[i]) }] },
                 ]}
               />
             );
           })}
         </View>
-        <Text style={styles.time}>{transcribing ? '识别中' : `${seconds.toFixed(1)}"`}</Text>
+        <Text style={[styles.time, cancelling && styles.textDanger]}>{transcribing ? '识别中' : `${seconds.toFixed(1)}"`}</Text>
       </View>
 
       <Text style={styles.hint} pointerEvents="none">
@@ -302,6 +303,8 @@ const styles = StyleSheet.create({
   },
   dotIdle: { backgroundColor: '#FDE68A' },
   wave: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 3, height: BAR_H },
+  barItemDanger: { backgroundColor: '#FFFFFF' },
+  textDanger: { color: 'rgba(255,255,255,0.92)' },
   barItem: {
     width: 3,
     height: BAR_H,
