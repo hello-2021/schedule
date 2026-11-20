@@ -33,7 +33,7 @@ import { parseImage, parseText } from '../lib/parse';
 import { mondayOf, weekDates, weekNumber, weekOfYear } from '../lib/date';
 import { useVoice } from '../lib/voice';
 import { deriveCapability, selectByDate, useAppStore } from '../store/events';
-import { colors, interaction, motion, radius, spacing } from '../theme/tokens';
+import { colors, motion, radius, spacing } from '../theme/tokens';
 import type { ScheduleEvent } from '../types';
 
 const TOAST_KEY = 'schedule:welcome-toast-shown';
@@ -547,40 +547,58 @@ export default function HomeScreen() {
         onPress={() => router.push('/settings')}
         style={({ pressed }) => [
           styles.settingsBtn,
+          styles.soft,
           { left: insets.left + sideInset, bottom: bottomInset },
-          pressed && styles.settingsBtnPressed,
+          pressed && styles.softPressed,
         ]}
         hitSlop={12}
       >
         <SettingsIcon size={22} />
       </Pressable>
 
-      {/* 左下角：批量选择 / 删除，和齿轮同一行 */}
+      {/* 左下角：批量选择；删除是它右边隔壁的独立按钮 */}
       <Pressable
         onPress={() => {
-          if (selectMode) askDeleteSelected();
-          else {
-            setSelectedIds(new Set());
-            setSelectMode(true);
-          }
+          if (selectMode) return;
+          setSelectedIds(new Set());
+          setSelectMode(true);
         }}
-        disabled={selectMode && selectedIds.size === 0}
         style={({ pressed }) => [
           styles.batchBtn,
+          styles.soft,
           {
-            // 和齿轮同一行，都在底栏里
             left: insets.left + sideInset + 48,
             bottom: bottomInset,
           },
-          selectMode && styles.batchBtnDanger,
-          (pressed || (selectMode && selectedIds.size === 0)) && { opacity: 0.55 },
+          pressed && !selectMode && styles.softPressed,
+          selectMode && { opacity: 0.5 },
         ]}
         hitSlop={8}
       >
-        <Text style={[styles.batchBtnText, selectMode && styles.batchBtnTextDanger]}>
-          {selectMode ? `删除 ${selectedIds.size || ''}`.trim() : '批量选择'}
-        </Text>
+        <Text style={styles.batchBtnText}>批量选择</Text>
       </Pressable>
+
+      {selectMode ? (
+        <Pressable
+          onPress={askDeleteSelected}
+          disabled={selectedIds.size === 0}
+          style={({ pressed }) => [
+            styles.deleteBtn,
+            styles.soft,
+            {
+              left: insets.left + sideInset + 48 + 92,
+              bottom: bottomInset,
+            },
+            pressed && styles.softPressed,
+            selectedIds.size === 0 && { opacity: 0.45 },
+          ]}
+          hitSlop={8}
+        >
+          <Text style={styles.deleteBtnText}>
+            {selectedIds.size > 0 ? `删除 ${selectedIds.size}` : '删除'}
+          </Text>
+        </Pressable>
+      ) : null}
 
       {/* 多选时的「完成」：和加号同一行，都在底栏里 */}
       {selectMode ? (
@@ -588,8 +606,9 @@ export default function HomeScreen() {
           onPress={exitSelect}
           style={({ pressed }) => [
             styles.doneBtn,
+            styles.soft,
             { right: insets.right + sideInset + 64, bottom: bottomInset },
-            pressed && { opacity: 0.8 },
+            pressed && styles.softPressed,
           ]}
           hitSlop={8}
         >
@@ -610,9 +629,13 @@ export default function HomeScreen() {
           </View>
       </Animated.View>
 
-      {/* 不在本周时，正下方浮出「回到本周」 */}
-      {!isThisWeek ? (
-        <BackToNow bottom={insets.bottom + 22} onPress={() => setWeekOffset(0)} />
+      {/* 不在本周时，右下角加号左边浮出「回到本周」 */}
+      {!isThisWeek && !selectMode ? (
+        <BackToNow
+          bottom={bottomInset + 4}
+          right={insets.right + sideInset + 68}
+          onPress={() => setWeekOffset(0)}
+        />
       ) : null}
 
       {/* 主按钮：点击 = 手动添加，按住 = 说话。
@@ -733,9 +756,17 @@ export default function HomeScreen() {
 
 /**
  * 「回到本周」。
- * 只在翻到别的周时出现，从底部浮上来；半透明，压住日程也还能看见下面的内容。
+ * 只在翻到别的周时出现，位置在右下角加号左边。
  */
-function BackToNow({ bottom, onPress }: { bottom: number; onPress: () => void }) {
+function BackToNow({
+  bottom,
+  right,
+  onPress,
+}: {
+  bottom: number;
+  right: number;
+  onPress: () => void;
+}) {
   const anim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -749,7 +780,10 @@ function BackToNow({ bottom, onPress }: { bottom: number; onPress: () => void })
   }, [anim]);
 
   return (
-    <Animated.View pointerEvents="box-none" style={[styles.backNowWrap, { bottom, opacity: anim }]}>
+    <Animated.View
+      pointerEvents="box-none"
+      style={[styles.backNowWrap, { bottom, right, opacity: anim }]}
+    >
       <Pressable
         onPress={onPress}
         style={({ pressed }) => [styles.backNow, pressed && styles.backNowPressed]}
@@ -817,23 +851,17 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FFFFFF',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.outline,
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000',
-        shadowOpacity: 0.06,
-        shadowRadius: 8,
-        shadowOffset: { width: 0, height: 2 },
-      },
-      android: { elevation: 2 },
-      default: {},
-    }),
   },
-  batchBtnDanger: { backgroundColor: colors.danger, borderColor: 'transparent' },
   batchBtnText: { fontSize: 13, fontWeight: '600', color: colors.onSurface2 },
-  batchBtnTextDanger: { color: '#FFFFFF' },
+  deleteBtn: {
+    position: 'absolute',
+    height: 40,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteBtnText: { fontSize: 13, fontWeight: '600', color: colors.danger },
   doneBtn: {
     position: 'absolute',
     height: 42,
@@ -841,9 +869,41 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.primary,
   },
-  doneBtnText: { fontSize: 14, fontWeight: '600', color: '#FFFFFF' },
+  doneBtnText: { fontSize: 14, fontWeight: '600', color: colors.primary },
+  /** 轻拟物：底色比背景略深，左上亮边、右下暗边，阴影很浅 */
+  soft: {
+    backgroundColor: '#EFF0F7',
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderBottomWidth: 1,
+    borderRightWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.95)',
+    borderLeftColor: 'rgba(255,255,255,0.95)',
+    borderBottomColor: 'rgba(188,193,214,0.85)',
+    borderRightColor: 'rgba(188,193,214,0.85)',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#AEB4CB',
+        shadowOpacity: 0.5,
+        shadowRadius: 5,
+        shadowOffset: { width: 2, height: 3 },
+      },
+      android: { elevation: 2 },
+      default: { boxShadow: '2px 3px 6px rgba(174,180,203,0.5), -1px -1px 3px rgba(255,255,255,0.9)' } as object,
+    }),
+  },
+  /** 按下去：光照方向翻过来，像真的被按凹 */
+  softPressed: {
+    backgroundColor: '#E7E8F1',
+    borderTopColor: 'rgba(188,193,214,0.85)',
+    borderLeftColor: 'rgba(188,193,214,0.85)',
+    borderBottomColor: 'rgba(255,255,255,0.95)',
+    borderRightColor: 'rgba(255,255,255,0.95)',
+    shadowOpacity: 0.16,
+    shadowRadius: 2,
+    shadowOffset: { width: 1, height: 1 },
+  },
   settingsBtn: {
     position: 'absolute',
     width: 40,
@@ -851,22 +911,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FFFFFF',
-    ...Platform.select({
-      ios: {
-        shadowColor: '#20203A',
-        shadowOpacity: 0.12,
-        shadowRadius: 10,
-        shadowOffset: { width: 0, height: 3 },
-      },
-      android: { elevation: 3 },
-      default: { boxShadow: '0 3px 10px rgba(32,32,58,0.12)' } as object,
-    }),
-  },
-  settingsBtnPressed: {
-    opacity: interaction.pressOpacity,
-    transform: [{ scale: interaction.pressScale }],
-    backgroundColor: '#FFFFFF',
   },
 
   /** 手势容器：和按钮同大小，避免 responder 抢到整屏 */
@@ -882,15 +926,20 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
+    // 轻拟物：亮边在上、暗边在下，阴影只留一点点接触感，不再「浮」起来
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.45)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(38,32,120,0.55)',
     ...Platform.select({
       ios: {
-        shadowColor: colors.primary,
-        shadowOpacity: 0.32,
-        shadowRadius: 14,
-        shadowOffset: { width: 0, height: 5 },
+        shadowColor: '#3B3499',
+        shadowOpacity: 0.28,
+        shadowRadius: 4,
+        shadowOffset: { width: 1, height: 3 },
       },
-      android: { elevation: 6 },
-      default: { boxShadow: '0 5px 14px rgba(79,70,229,0.32)' } as object,
+      android: { elevation: 2 },
+      default: { boxShadow: '1px 3px 5px rgba(59,52,153,0.28)' } as object,
     }),
   },
   fabIcon: { color: '#fff', fontSize: 19, lineHeight: 22, fontWeight: '400' },
@@ -932,10 +981,8 @@ const styles = StyleSheet.create({
   /** 「回到本周」：居中、半透明，压在日程上也看得见底下的格子 */
   backNowWrap: {
     position: 'absolute',
-    // 整体往右挪 24pt：和左下角按钮群错开，不压在小按钮正上方
-    left: 48,
-    right: 0,
-    alignItems: 'center',
+    // 靠右下角，紧挨着加号左侧
+    alignItems: 'flex-end',
     // 不设 zIndex：这里的层级交给渲染顺序，结果面板 / 详情面板在它后面渲染，自然盖住它
   },
   backNow: {
@@ -944,12 +991,30 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.78)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(79,70,229,0.28)',
-    // 这里不加阴影：半透明底色 + shadow，RN 新架构每帧都要从 alpha 推形状，
-    // 会稳定输出「cannot calculate shadow efficiently」的警告，视觉收益却很小
+    backgroundColor: '#EFF0F7',
+    borderWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.95)',
+    borderLeftColor: 'rgba(255,255,255,0.95)',
+    borderBottomColor: 'rgba(188,193,214,0.85)',
+    borderRightColor: 'rgba(188,193,214,0.85)',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#AEB4CB',
+        shadowOpacity: 0.45,
+        shadowRadius: 4,
+        shadowOffset: { width: 1, height: 2 },
+      },
+      default: {},
+    }),
+    // 用不透明底色 + 亮暗边框做轻拟物；不再用半透明 + shadow，
+    // 那样 RN 新架构每帧都要从 alpha 推形状，会刷 shadow 警告
   },
-  backNowPressed: { opacity: 0.7, transform: [{ scale: 0.97 }] },
+  backNowPressed: {
+    backgroundColor: '#E7E8F1',
+    borderTopColor: 'rgba(188,193,214,0.85)',
+    borderLeftColor: 'rgba(188,193,214,0.85)',
+    borderBottomColor: 'rgba(255,255,255,0.95)',
+    borderRightColor: 'rgba(255,255,255,0.95)',
+  },
   backNowText: { fontSize: 12, fontWeight: '600', color: colors.primary },
 });
