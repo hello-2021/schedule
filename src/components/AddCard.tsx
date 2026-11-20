@@ -14,6 +14,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { normalizeTime } from '../lib/date';
+
 import { colors, motion, radius, spacing, typography } from '../theme/tokens';
 import type { EventKind } from '../types';
 
@@ -125,9 +127,9 @@ export default function AddCard({ visible, onClose, onSave, onPickImage, onChat,
     onSave({
       title: t,
       date,
-      startTime: start || undefined,
+      startTime: normalizeTime(start) || undefined,
       // 截止没有区间，结束时间不要带进去
-      endTime: kind === 'deadline' ? undefined : end || undefined,
+      endTime: kind === 'deadline' ? undefined : normalizeTime(end) || undefined,
       location: place.trim() || undefined,
       kind,
     });

@@ -37,6 +37,8 @@ interface Props {
   onAdd: () => void;
   /** 底栏总高（含安全区） */
   height: number;
+  /** 底部安全区高度：内容只占安全区之上那 64pt */
+  safeBottom: number;
   leftInset: number;
   rightInset: number;
   /** 录音中：把加号槽位让给语音条，避免两个东西重叠 */
@@ -97,6 +99,7 @@ function BottomBar({
   onDone,
   onAdd,
   height,
+  safeBottom,
   leftInset,
   rightInset,
   voiceActive,
@@ -106,7 +109,12 @@ function BottomBar({
   const showBackToNow = canBackToNow && !selecting;
 
   return (
-    <View style={[styles.bar, { height, paddingLeft: leftInset, paddingRight: rightInset }]}>
+    <View
+      style={[
+        styles.bar,
+        { height, paddingLeft: leftInset, paddingRight: rightInset, paddingBottom: safeBottom },
+      ]}
+    >
       <View style={styles.row}>
         <Animated.View layout={layout} style={[styles.slot, styles.slotDivider]}>
           <Cell label="设置" onPress={onSettings}>
@@ -222,8 +230,8 @@ const styles = StyleSheet.create({
   },
   cellPressed: { opacity: 0.55 },
   cellDisabled: { opacity: 0.35 },
-  cellIcon: { height: 18, alignItems: 'center', justifyContent: 'center' },
-  cellLabel: { ...typography.caption, fontSize: 9, color: colors.onSurface2 },
+  cellIcon: { height: 20, alignItems: 'center', justifyContent: 'center' },
+  cellLabel: { ...typography.caption, fontSize: 10, color: colors.onSurface2 },
   cellLabelActive: { color: colors.primary, fontWeight: '600' },
   cellLabelDanger: { color: colors.danger },
 

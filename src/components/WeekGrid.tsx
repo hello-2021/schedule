@@ -20,7 +20,7 @@ import Reanimated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { shortDate } from '../lib/date';
+import { normalizeTime, shortDate } from '../lib/date';
 import { colors, eventColors, layout } from '../theme/tokens';
 import type { ScheduleEvent } from '../types';
 
@@ -200,7 +200,7 @@ const WeekPages = memo(function WeekPages({
 }) {
   const toMin = (t?: string) => {
     if (!t) return null;
-    const [h, m] = t.split(':').map(Number);
+    const [h, m] = normalizeTime(t).split(':').map(Number);
     return Number.isNaN(h) || Number.isNaN(m) ? null : h * 60 + m;
   };
 

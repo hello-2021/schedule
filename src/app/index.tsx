@@ -557,6 +557,7 @@ export default function HomeScreen() {
         selectedCount={selectedIds.size}
         canBackToNow={!isThisWeek}
         height={bottomBarH}
+        safeBottom={insets.bottom}
         leftInset={insets.left}
         rightInset={insets.right}
         voiceActive={recording || transcribing}

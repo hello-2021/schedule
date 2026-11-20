@@ -40,9 +40,22 @@ export function shortDate(d: string): string {
   return dayjs(d).format('M/D');
 }
 
+/**
+ * 时间输入兜底：全角冒号、全角数字都收成半角。
+ * 手机上中文输入法很容易打出「09：30」，直接用 split(':') 会得到 NaN，
+ * 结果就是这条日程在网格里被静默丢弃（真机上遇到过）。
+ */
+export function normalizeTime(t?: string): string {
+  if (!t) return '';
+  return t
+    .replace(/：/g, ':')
+    .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .trim();
+}
+
 /** 'HH:mm' → 在网格里的位置（行号 + 行内偏移） */
 export function positionOf(time: string): { row: number; offset: number } | null {
-  const [h, m] = time.split(':').map(Number);
+  const [h, m] = normalizeTime(time).split(':').map(Number);
   if (Number.isNaN(h) || Number.isNaN(m)) return null;
   const row = h - START_HOUR;
   if (row < 0 || row >= HOUR_COUNT) return null;
@@ -51,7 +64,7 @@ export function positionOf(time: string): { row: number; offset: number } | null
 
 /** 两个 HH:mm 之间的分钟数，用来算块高度 */
 export function minutesBetween(start: string, end: string): number {
-  const [sh, sm] = start.split(':').map(Number);
-  const [eh, em] = end.split(':').map(Number);
+  const [sh, sm] = normalizeTime(start).split(':').map(Number);
+  const [eh, em] = normalizeTime(end).split(':').map(Number);
   return Math.max(0, eh * 60 + em - (sh * 60 + sm));
 }

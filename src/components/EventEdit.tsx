@@ -1,5 +1,7 @@
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
+
+import { normalizeTime } from '../lib/date';
 import {
   Animated,
   Easing,
@@ -107,8 +109,8 @@ export default function EventEdit({ event, onClose, onSave }: Props) {
     onSave({
       title: t,
       date: date.trim(),
-      startTime: s || undefined,
-      endTime: isDeadline ? undefined : e || undefined,
+      startTime: normalizeTime(s) || undefined,
+      endTime: isDeadline ? undefined : normalizeTime(e) || undefined,
       location: place.trim() || undefined,
       kind,
       locked: true,
