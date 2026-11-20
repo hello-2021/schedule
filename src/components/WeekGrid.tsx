@@ -73,31 +73,6 @@ export function colorOf(e: ScheduleEvent) {
   }
 }
 
-/**
- * 把完全重叠的日程归成一组：开始和结束都一样的，视作同一格。
- * 只要有一条对不上时间的，就各画各的。
- */
-function groupOverlaps(list: ScheduleEvent[]): ScheduleEvent[][] {
-  const groups: ScheduleEvent[][] = [];
-  const byKey = new Map<string, ScheduleEvent[]>();
-
-  for (const e of list) {
-    if (!e.startTime) {
-      groups.push([e]);
-      continue;
-    }
-    const key = `${e.startTime}-${e.endTime ?? ''}`;
-    const bucket = byKey.get(key);
-    if (bucket) bucket.push(e);
-    else {
-      const next = [e];
-      byKey.set(key, next);
-      groups.push(next);
-    }
-  }
-  return groups;
-}
-
 function useCrossFade(key: string) {
   const [cur, setCur] = useState(key);
   const [prev, setPrev] = useState<string | null>(null);
@@ -210,71 +185,149 @@ const WeekPages = memo(function WeekPages({
   };
 
   /**
-   * 算出一天里「被两条以上日程覆盖」的时间段。
+   * 一天的排版：按「时间段」切矩形，而不是整场日程画一整块。
    *
-   * 判定用严格小于：A 在 9:45 结束、B 在 9:45 开始，算首尾相接，不算重叠。
-   * 端点排序后逐段数覆盖数，覆盖 ≥2 的相邻段并起来就是重叠区。
+   * 1. 相邻不算重叠：A 在 9:45 结束、B 在 9:45 开始，用严格小于判定，算首尾相接。
+   * 2. 有交集的日程聚成一簇，取簇内全部起止点排序，相邻两点之间就是最小片段。
+   * 3. 片段只被 1 场覆盖 → 画成它的色块（文字放在该事件的第一段）；
+   *    被 ≥2 场覆盖 → 画成透明虚线框，重叠区不再有任何填充，
+   *    下面那段自然露出的是别的日程的分段色块。
+   * 4. 整个簇下面铺一层纯白底，只挡时间格线。
    */
-  const overlapLayout = (list: ScheduleEvent[]) => {
-    const spans = list
-      .map((e) => {
-        const st = toMin(e.startTime);
-        if (st === null) return null;
-        const en = toMin(e.endTime) ?? st + 60;
-        return en > st ? { e, st, en } : null;
-      })
-      .filter(Boolean) as Array<{ e: ScheduleEvent; st: number; en: number }>;
+  const layoutDay = (list: ScheduleEvent[]) => {
+    const base = startHour * 60;
+    const totalH = rowH * hourCount;
 
-    const pts = Array.from(new Set(spans.flatMap((s) => [s.st, s.en]))).sort((a, b) => a - b);
-    const zones: Array<{ key: string; members: ScheduleEvent[]; st: number; en: number }> = [];
-    /** 有重叠的整段时间：用来铺一层纯白底，只盖住时间格线，不盖日程 */
-    const bases: Array<{ st: number; en: number }> = [];
+    const geom = (st: number, en: number) => {
+      const top = ((st - base) / 60) * rowH + 1;
+      if (top > totalH) return null;
+      const clamped = Math.max(0, Math.min(totalH - 8, top));
+      const h = Math.max(5, Math.min(((en - st) / 60) * rowH - 1, totalH - clamped));
+      return { top: clamped, height: h };
+    };
 
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i];
-      const b = pts[i + 1];
-      const members = spans.filter((s) => s.st <= a && s.en >= b).map((s) => s.e);
-      if (members.length < 2) continue;
+    type Bar = {
+      kind: 'bar';
+      key: string;
+      e: ScheduleEvent;
+      top: number;
+      height: number;
+      showTitle: boolean;
+    };
+    type Zone = {
+      kind: 'zone';
+      key: string;
+      members: ScheduleEvent[];
+      top: number;
+      height: number;
+      identical: boolean;
+    };
 
-      const key = members
-        .map((m) => m.id)
-        .sort()
-        .join('|');
-      const last = zones[zones.length - 1];
-      if (last && last.key === key && last.en === a) last.en = b;
-      else zones.push({ key: `${a}-${key}`, members, st: a, en: b });
+    const bars: Bar[] = [];
+    const zones: Zone[] = [];
+    const bases: Array<{ st: number; en: number; top: number; height: number }> = [];
+    const titled = new Set<string>();
+
+    const spans: Array<{ e: ScheduleEvent; st: number; en: number }> = [];
+    for (const e of list) {
+      const st = toMin(e.startTime);
+      if (st === null) {
+        // 没有时间的事件：钉在当天最下面一行
+        bars.push({
+          kind: 'bar',
+          key: `untimed-${e.id}`,
+          e,
+          top: totalH - rowH + 1,
+          height: Math.max(6, rowH * 0.85),
+          showTitle: true,
+        });
+        continue;
+      }
+      const en = toMin(e.endTime) ?? st + 60;
+      if (en > st) spans.push({ e, st, en });
     }
-    // 聚簇：相交的日程并成一段连续区间
-    const sorted = [...spans].sort((a, b) => a.st - b.st);
-    let cur: { st: number; en: number; n: number } | null = null;
-    for (const sp of sorted) {
-      if (!cur || sp.st >= cur.en) {
-        if (cur && cur.n >= 2) bases.push({ st: cur.st, en: cur.en });
-        cur = { st: sp.st, en: sp.en, n: 1 };
-      } else {
-        cur.n += 1;
+
+    spans.sort((a, b) => a.st - b.st || b.en - a.en);
+
+    // 聚簇：st < cur.en 才算相交
+    const clusters: Array<{ items: typeof spans; st: number; en: number }> = [];
+    for (const sp of spans) {
+      const cur = clusters[clusters.length - 1];
+      if (!cur || sp.st >= cur.en) clusters.push({ items: [sp], st: sp.st, en: sp.en });
+      else {
+        cur.items.push(sp);
         cur.en = Math.max(cur.en, sp.en);
       }
     }
-    if (cur && cur.n >= 2) bases.push({ st: cur.st, en: cur.en });
 
-    return { zones, bases };
-  };
+    for (const c of clusters) {
+      if (c.items.length === 1) {
+        const it = c.items[0];
+        const g = geom(it.st, it.en);
+        if (!g) continue;
+        bars.push({
+          kind: 'bar',
+          key: `${it.e.id}-0`,
+          e: it.e,
+          ...g,
+          showTitle: !titled.has(it.e.id),
+        });
+        titled.add(it.e.id);
+        continue;
+      }
 
-  const blockGeom = (e: ScheduleEvent) => {
-    if (rowH <= 0) return null;
-    const totalH = rowH * hourCount;
-    if (!e.startTime) {
-      return { top: totalH - rowH + 1, height: Math.max(6, rowH * 0.85) };
+      // 有重叠：铺白底，再按端点和覆盖数切片
+      const bg = geom(c.st, c.en);
+      if (bg) bases.push({ st: c.st, en: c.en, ...bg });
+      const pts = Array.from(new Set(c.items.flatMap((i) => [i.st, i.en]))).sort((a, b) => a - b);
+      type Piece = { st: number; en: number; key: string; members: ScheduleEvent[] };
+      const pieces: Piece[] = [];
+      let last: Piece | null = null;
+
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        const members = c.items.filter((it) => it.st <= a && it.en >= b).map((it) => it.e);
+        if (members.length === 0) continue;
+        const key = members
+          .map((m) => m.id)
+          .sort()
+          .join('|');
+        if (last && last.key === key && last.en === a) last.en = b;
+        else {
+          last = { st: a, en: b, key, members };
+          pieces.push(last);
+        }
+      }
+
+      for (const p of pieces) {
+        const g = geom(p.st, p.en);
+        if (!g) continue;
+        if (p.members.length === 1) {
+          const e = p.members[0];
+          const first = !titled.has(e.id);
+          if (first) titled.add(e.id);
+          bars.push({ kind: 'bar', key: `${e.id}-${p.st}`, e, ...g, showTitle: first });
+        } else {
+          const firstS = toMin(p.members[0].startTime) ?? 0;
+          const firstE = toMin(p.members[0].endTime) ?? firstS + 60;
+          const identical = p.members.every((m) => {
+            const st = toMin(m.startTime) ?? 0;
+            const en = toMin(m.endTime) ?? st + 60;
+            return st === firstS && en === firstE;
+          });
+          zones.push({
+            kind: 'zone',
+            key: `zone-${p.st}-${p.key}`,
+            members: p.members,
+            ...g,
+            identical,
+          });
+        }
+      }
     }
-    const [hh, mm] = e.startTime.split(':').map(Number);
-    if (Number.isNaN(hh) || Number.isNaN(mm)) return null;
-    const rawTop = (hh - startHour + mm / 60) * rowH + 1;
-    const mins = e.endTime ? minutesBetween(e.startTime, e.endTime) : 60;
-    const rawHeight = (mins / 60) * rowH - 1;
-    const top = Math.max(0, Math.min(totalH - 8, rawTop));
-    const height = Math.max(6, Math.min(rawHeight, totalH - top));
-    return { top, height };
+
+    return { bars, zones, bases, totalH };
   };
 
   return (
@@ -295,69 +348,35 @@ const WeekPages = memo(function WeekPages({
           <View style={styles.gridRow}>
             {wk.dates.map((d, idx) => {
               const list = events[d] ?? [];
-              const groups = groupOverlaps(list);
-              const { zones, bases } = overlapLayout(list);
+              const layout = layoutDay(list);
               return (
                 <View key={d} style={[styles.dayCol, idx > 0 && styles.dayColBorder]}>
-                  {/* 纯白底：只盖住这段的重叠区里的时间格线，日程块画在它上面 */}
-                  {bases.map((b) => {
-                    const geom = blockGeom({
-                      ...(list[0] as ScheduleEvent),
-                      startTime: `${String(Math.floor(b.st / 60)).padStart(2, '0')}:${String(b.st % 60).padStart(2, '0')}`,
-                      endTime: `${String(Math.floor(b.en / 60)).padStart(2, '0')}:${String(b.en % 60).padStart(2, '0')}`,
-                    });
-                    if (!geom) return null;
-                    return (
-                      <View
-                        key={`base-${b.st}-${b.en}`}
-                        pointerEvents="none"
-                        style={[styles.zoneBase, { top: geom.top, height: geom.height }]}
-                      />
-                    );
-                  })}
+                  {/* 纯白底：只盖住这段重叠区里的时间格线，日程块画在它上面 */}
+                  {layout.bases.map((b) => (
+                    <View
+                      key={`base-${b.st}-${b.en}`}
+                      pointerEvents="none"
+                      style={[styles.zoneBase, { top: b.top, height: b.height }]}
+                    />
+                  ))}
 
-                  {groups.map((group) => {
-                    const e = group[0];
-                    const geom = blockGeom(e);
-                    if (!geom) {
-                      if (__DEV__) {
-                        console.log(
-                          `[grid] 丢弃 ${e.title} | ${e.date} ${e.startTime ?? '-'}~${e.endTime ?? '-'}`,
-                        );
-                      }
-                      return null;
-                    }
-                    if (__DEV__ && geom.height < 10) {
-                      console.log(
-                        `[grid] 过矮 ${e.title} | ${e.date} ${e.startTime ?? '-'}~${e.endTime ?? '-'} h=${geom.height.toFixed(1)} rowH=${rowH.toFixed(1)}`,
-                      );
-                    }
-                    const overlap = group.length > 1;
-                    const c = overlap ? { bg: '#EDEDF4', fg: '#4B4B57' } : colorOf(e);
-
-                    /**
-                     * 窄列也要能看到东西：
-                     * - 标题从 8pt 高就开始放，横向放不下靠省略号
-                     * - 地点在 18pt 以上就加一行，不再要求「很宽的块」
-                     */
-                    const showTitle = geom.height >= 8;
-                    const showPlace = geom.height >= 18 && !!e.location;
-
+                  {/* 日程：按时间段切好的矩形；重叠段不填色，只画虚线框 */}
+                  {layout.bars.map((b) => {
+                    const c = colorOf(b.e);
+                    const showTitle = b.showTitle && b.height >= 8;
+                    const showPlace = showTitle && b.height >= 18 && !!b.e.location;
                     return (
                       <Pressable
-                        key={overlap ? `${d}-${e.startTime}-group` : e.id}
-                        onPress={() =>
-                          overlap ? overlapRef.current?.(group) : pressRef.current?.(e)
-                        }
+                        key={b.key}
+                        onPress={() => pressRef.current?.(b.e)}
                         style={({ pressed }) => [
                           styles.block,
                           {
-                            top: geom.top,
-                            height: geom.height,
+                            top: b.top,
+                            height: b.height,
                             backgroundColor: c.bg,
                             opacity: pressed ? 0.7 : 1,
                           },
-                          overlap && styles.blockOverlap,
                         ]}
                       >
                         {showTitle ? (
@@ -367,7 +386,7 @@ const WeekPages = memo(function WeekPages({
                               numberOfLines={1}
                               ellipsizeMode="tail"
                             >
-                              {overlap ? `重叠 ${group.length}` : e.title}
+                              {b.e.title}
                             </Text>
                             {showPlace ? (
                               <Text
@@ -375,7 +394,7 @@ const WeekPages = memo(function WeekPages({
                                 numberOfLines={1}
                                 ellipsizeMode="tail"
                               >
-                                {e.location}
+                                {b.e.location}
                               </Text>
                             ) : null}
                           </View>
@@ -384,25 +403,29 @@ const WeekPages = memo(function WeekPages({
                     );
                   })}
 
-                  {/* 重叠区：只画虚线框、不填充，底下的色块能透上来；点开列出这一段的所有日程 */}
-                  {zones.map((z) => {
-                    const geom = blockGeom({
-                      ...(z.members[0] as ScheduleEvent),
-                      startTime: `${String(Math.floor(z.st / 60)).padStart(2, '0')}:${String(z.st % 60).padStart(2, '0')}`,
-                      endTime: `${String(Math.floor(z.en / 60)).padStart(2, '0')}:${String(z.en % 60).padStart(2, '0')}`,
-                    });
-                    if (!geom) return null;
-                    return (
-                      <Pressable
-                        key={`zone-${z.key}`}
-                        onPress={() => overlapRef.current?.(z.members)}
-                        style={({ pressed }) => [
-                          styles.zone,
-                          { top: geom.top, height: geom.height, opacity: pressed ? 0.7 : 1 },
-                        ]}
-                      />
-                    );
-                  })}
+                  {layout.zones.map((z) => (
+                    <Pressable
+                      key={z.key}
+                      onPress={() => overlapRef.current?.(z.members)}
+                      style={({ pressed }) => [
+                        styles.zone,
+                        {
+                          top: z.top,
+                          height: z.height,
+                          backgroundColor: z.identical ? '#EDEDF4' : 'transparent',
+                          opacity: pressed ? 0.7 : 1,
+                        },
+                      ]}
+                    >
+                      {z.identical ? (
+                        <View style={styles.blockInner}>
+                          <Text style={styles.zoneTitle} numberOfLines={1}>
+                            重叠 {z.members.length}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </Pressable>
+                  ))}
                 </View>
               );
             })}
@@ -693,6 +716,7 @@ const styles = StyleSheet.create({
     borderColor: '#8E8E9C',
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  zoneTitle: { fontSize: 7.5, fontWeight: '600', color: '#4B4B57', lineHeight: 10 },
   blockInner: { paddingHorizontal: 3, paddingTop: 2, paddingBottom: 1 },
   blockTitle: { fontSize: 7.5, fontWeight: '600', lineHeight: 10 },
   blockMeta: { fontSize: 7, opacity: 0.75, lineHeight: 9 },
