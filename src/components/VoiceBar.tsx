@@ -199,11 +199,14 @@ export default function VoiceBar({
       pointerEvents="none"
       style={[
         styles.bar,
+        inline && styles.barInline,
         cancelling && styles.barDanger,
         {
           right: inline ? 0 : right,
           bottom: inline ? 0 : bottom,
           left: inline ? 0 : undefined,
+          top: inline ? 0 : undefined,
+          height: inline ? undefined : 52,
           width: inline ? undefined : barWidth,
           borderBottomWidth: StyleSheet.hairlineWidth,
           borderBottomColor: colors.outline,
@@ -288,6 +291,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
+  /** inline：铺满底栏那一格，红框正好压在按钮格边界上 */
+  barInline: { top: 0, bottom: 0, height: undefined },
   /**
    * 取消态：不新增元素、不换底色，只给「原来这条」加红描边和外发光。
    * 白底保留 → 文字仍是深色，可读性最好；红边 + 光晕给足危险信号。

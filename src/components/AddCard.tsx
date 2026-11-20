@@ -1,5 +1,11 @@
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
+import Animated2, {
+  Easing as REasing,
+  FadeIn,
+  FadeOut,
+  LinearTransition,
+} from 'react-native-reanimated';
 import {
   Animated,
   Easing,
@@ -181,10 +187,19 @@ export default function AddCard({
             ]}
             pointerEvents="box-none"
           >
-            <View style={styles.card}>
+            <Animated2.View
+          layout={LinearTransition.duration(300).easing(REasing.bezier(0.22, 1, 0.36, 1))}
+          style={styles.card}
+        >
           <Text style={styles.title}>添加日程</Text>
           <Text style={styles.sub}>直接填，或让下面的入口帮你填</Text>
 
+          {mode === 'form' ? (
+            <Animated2.View
+              key="form"
+              entering={FadeIn.duration(200)}
+              exiting={FadeOut.duration(120)}
+            >
           <View style={styles.field}>
             <Text style={styles.label}>标题</Text>
             <TextInput
@@ -259,13 +274,28 @@ export default function AddCard({
               style={({ pressed }) => [styles.aux, pressed && styles.auxPressed]}
             >
               <Text style={styles.auxIcon}>◉</Text>
-              <Text style={styles.auxText}>说一句话</Text>
+              <Text style={styles.auxText}>自然语言添加</Text>
             </Pressable>
           </View>
 
+
+          <Pressable
+            onPress={save}
+            style={({ pressed }) => [styles.save, pressed && styles.savePressed]}
+          >
+            <Text style={styles.saveText}>保存</Text>
+          </Pressable>
+            </Animated2.View>
+          ) : null}
+
           {mode === 'chat' ? (
-            <View style={styles.chatBox}>
-              <Text style={styles.label}>说一句话</Text>
+            <Animated2.View
+              key="chat"
+              entering={FadeIn.duration(200)}
+              exiting={FadeOut.duration(120)}
+              style={styles.chatBox}
+            >
+              <Text style={styles.label}>自然语言添加</Text>
               <TextInput
                 style={styles.chatInput}
                 value={sentence}
@@ -303,16 +333,9 @@ export default function AddCard({
                   <Text style={[styles.chatBtnText, styles.chatBtnTextPrimary]}>解析</Text>
                 </Pressable>
               </View>
-            </View>
+            </Animated2.View>
           ) : null}
-
-          <Pressable
-            onPress={save}
-            style={({ pressed }) => [styles.save, pressed && styles.savePressed]}
-          >
-            <Text style={styles.saveText}>保存</Text>
-          </Pressable>
-        </View>
+        </Animated2.View>
           </Animated.View>
         </View>
       </View>
