@@ -2,7 +2,8 @@ import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
 
 import { normalizeTime } from '../lib/date';
-import { DateTimeButton, InlineScroller } from './DateTimeField';
+import DateField from './DateField';
+import TimeField from './TimeField';
 import {
   Animated,
   Easing,
@@ -53,7 +54,6 @@ export default function EventEdit({ event, onClose, onSave }: Props) {
   const [date, setDate] = useState('');
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
-  const [openField, setOpenField] = useState<'date' | 'start' | 'end' | null>(null);
   const [place, setPlace] = useState('');
   const [kind, setKind] = useState<EventKind>('arrangement');
   const [err, setErr] = useState('');
@@ -152,40 +152,21 @@ export default function EventEdit({ event, onClose, onSave }: Props) {
             </View>
 
             <View style={styles.row}>
-              <DateTimeButton
-                label="日期"
-                value={date}
-                width={110}
-                active={openField === 'date'}
-                onPress={() => setOpenField(openField === 'date' ? null : 'date')}
-              />
-              <DateTimeButton
-                label={isDeadline ? '截止' : '开始'}
-                value={start}
-                width={80}
-                active={openField === 'start'}
-                onPress={() => setOpenField(openField === 'start' ? null : 'start')}
-              />
+              <View style={[styles.field, { width: 110 }]}>
+                <Text style={styles.label}>日期</Text>
+                <DateField value={date} onChange={setDate} />
+              </View>
+              <View style={[styles.field, { width: 84 }]}>
+                <Text style={styles.label}>{isDeadline ? '截止' : '开始'}</Text>
+                <TimeField value={start} onChange={setStart} />
+              </View>
               {isDeadline ? null : (
-                <DateTimeButton
-                  label="结束"
-                  value={end}
-                  width={78}
-                  active={openField === 'end'}
-                  onPress={() => setOpenField(openField === 'end' ? null : 'end')}
-                />
+                <View style={[styles.field, { width: 84 }]}>
+                  <Text style={styles.label}>结束</Text>
+                  <TimeField value={end} onChange={setEnd} />
+                </View>
               )}
             </View>
-
-            {openField ? (
-              <InlineScroller
-                mode={openField === 'date' ? 'date' : 'time'}
-                value={openField === 'date' ? date : openField === 'start' ? start : end}
-                onChange={
-                  openField === 'date' ? setDate : openField === 'start' ? setStart : setEnd
-                }
-              />
-            ) : null}
 
             <View style={styles.field}>
               <Text style={styles.label}>地点</Text>

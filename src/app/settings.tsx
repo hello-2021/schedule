@@ -244,16 +244,6 @@ export default function SettingsScreen() {
     }
   };
 
-  const setAliases = (name: string, text: string) => {
-    const aliases = text
-      .split(/[，,、\s]+/)
-      .map((a) => a.trim())
-      .filter(Boolean);
-    patchSettings({
-      courses: settings.courses.map((c) => (c.name === name ? { ...c, aliases } : c)),
-    });
-  };
-
   const beginEditStart = () => {
     setStartDraft(settings.semesterStart);
     setStartErr('');
@@ -302,6 +292,16 @@ export default function SettingsScreen() {
                 {profile.generatedBy === 'ai' ? 'AI 生成' : '手动整理'} · 随时可改
               </Text>
             ) : null}
+          </Pressable>
+
+          <Pressable style={styles.card} onPress={() => router.push('/habits')}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.cardTitle}>我的习惯</Text>
+              <Text style={styles.chev}>›</Text>
+            </View>
+            <Text style={styles.hint} numberOfLines={2}>
+              课程与别名、常用说法，都在这里管理和修改。
+            </Text>
           </Pressable>
 
           <Text style={styles.section}>AI 能力</Text>
@@ -524,27 +524,6 @@ export default function SettingsScreen() {
 
           {settings.courses.length > 0 ? (
             <>
-              <Text style={styles.section}>课程与别名</Text>
-              <View style={styles.card}>
-                <Text style={styles.hint}>
-                  别名用来把「数1」「高数上」这类说法对到正式课名，多个别名用顿号或逗号隔开。
-                </Text>
-                {settings.courses.map((c) => (
-                  <View key={c.name} style={styles.aliasRow}>
-                    <Text style={styles.aliasName} numberOfLines={1}>
-                      {c.name}
-                    </Text>
-                    <TextInput
-                      style={styles.aliasInput}
-                      defaultValue={c.aliases.join('、')}
-                      onEndEditing={(e) => setAliases(c.name, e.nativeEvent.text)}
-                      placeholder="别名"
-                      placeholderTextColor="#BEBECB"
-                      autoCapitalize="none"
-                    />
-                  </View>
-                ))}
-              </View>
             </>
           ) : null}
 
@@ -683,17 +662,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   importBtnText: { fontSize: 14, color: colors.primary, fontWeight: '600' },
-  aliasRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.xs },
-  aliasName: { width: 110, ...typography.label, color: colors.onSurface },
-  aliasInput: {
-    flex: 1,
-    height: 36,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface2,
-    paddingHorizontal: spacing.md,
-    fontSize: 13,
-    color: colors.onSurface,
-  },
   divider: { height: 1, backgroundColor: colors.outlineSoft, marginVertical: spacing.xs },
   footer: {
     ...typography.caption,
