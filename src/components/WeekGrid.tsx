@@ -14,7 +14,6 @@ import {
 
 import Reanimated, {
   Easing as REasing,
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -526,27 +525,17 @@ export default function WeekGrid({
     setGridH(h);
   };
 
-  /** 动画结束后：先把位移归零，再让父组件换数据。
-   *  归零那一刻屏幕上还是旧的一周（正好停在当前位置），换完数据才变，
-   *  所以不会出现「半边新一周半边旧一周」。 */
-  const commitSwipe = (dir: 1 | -1) => {
+  /**
+   * 最简单直接的换周：
+   * 手指拖动时跟着走，松手判断方向后**立刻归零并换数据**，中间不补间。
+   *
+   * 为什么不在归零前做一段滑到位动画：位移动画和「换数据」是两件事，
+   * 只要它们不在同一次提交里，就会有一帧「旧位移 + 新内容」或反过来，
+   * 看起来就是闪。直接归零 + 换数据，渲染出来只差一帧内容，没有错位。
+   */
+  const settle = (dir: 1 | -1) => {
     offset.value = 0;
     onSwipeWeek?.(dir);
-  };
-
-  const settle = (dir: 1 | -1, vy: number) => {
-    const H = gridHRef.current || 0;
-    const speed = Math.min(1, Math.abs(vy) / 1.6);
-    offset.value = withTiming(
-      -dir * H,
-      {
-        duration: Math.round(400 - 160 * speed),
-        easing: REasing.bezier(0.12, 0.9, 0.2, 1),
-      },
-      (finished) => {
-        if (finished) runOnJS(commitSwipe)(dir);
-      },
-    );
   };
 
   const cancelWeek = () => {
@@ -566,7 +555,7 @@ export default function WeekGrid({
         onPanResponderRelease: (_, g) => {
           // 只看速度：停住 / 划得慢 → 平滑滑回；短促一甩 → 按方向翻页
           if (Math.abs(g.vy) > FLICK_VY) {
-            settle(g.vy < 0 ? 1 : -1, g.vy);
+            settle(g.vy < 0 ? 1 : -1);
             return;
           }
           cancelWeek();

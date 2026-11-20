@@ -118,6 +118,12 @@ function BottomBar({
         { height, paddingLeft: leftInset, paddingRight: rightInset, paddingBottom: safeBottom },
       ]}
     >
+      {selecting ? (
+        <View pointerEvents="none" style={styles.countHint}>
+          <Text style={styles.countHintText}>已选 {selectedCount} 项</Text>
+        </View>
+      ) : null}
+
       <View style={styles.row}>
         <Animated.View layout={layout} style={[styles.slot, styles.slotDivider]}>
           <Cell label="设置" onPress={voiceActive ? noop : onSettings}>
@@ -125,11 +131,18 @@ function BottomBar({
           </Cell>
         </Animated.View>
 
-        <Animated.View layout={layout} style={[styles.slot, styles.slotDivider]}>
-          <Cell label="选择" active={selecting} onPress={voiceActive ? noop : onSelect}>
-            <View style={[styles.bracket, selecting && styles.bracketActive]} />
-          </Cell>
-        </Animated.View>
+        {!selecting ? (
+          <Animated.View
+            layout={layout}
+            entering={FadeIn.duration(160)}
+            exiting={FadeOut.duration(120)}
+            style={[styles.slot, styles.slotDivider]}
+          >
+            <Cell label="选择" onPress={voiceActive ? noop : onSelect}>
+              <View style={styles.bracket} />
+            </Cell>
+          </Animated.View>
+        ) : null}
 
         {selecting ? (
           <Animated.View
@@ -159,8 +172,11 @@ function BottomBar({
             exiting={FadeOut.duration(120)}
             style={styles.slot}
           >
-            <Cell label="回到本周" onPress={voiceActive ? noop : onBackToNow}>
-              <Text style={styles.arrowGlyph}>↩</Text>
+            <Cell label="本周" onPress={voiceActive ? noop : onBackToNow}>
+              <View style={styles.target}>
+                <View style={styles.targetRing} />
+                <View style={styles.targetDot} />
+              </View>
             </Cell>
           </Animated.View>
         ) : null}
@@ -202,7 +218,7 @@ function BottomBar({
       </View>
 
       {voiceActive && voiceOverlay ? (
-        <View pointerEvents="none" style={styles.overlay}>
+        <View pointerEvents="none" style={[styles.overlay, { bottom: safeBottom }]}>
           {voiceOverlay}
         </View>
       ) : null}
@@ -225,8 +241,25 @@ const styles = StyleSheet.create({
     borderTopColor: colors.outline,
     justifyContent: 'center',
   },
-  row: { flexDirection: 'row', alignItems: 'stretch' },
+  row: { flexDirection: 'row', alignItems: 'stretch', height: '100%' },
   slot: { flex: 1, minWidth: 0 },
+  countHint: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: -22,
+    alignItems: 'center',
+  },
+  countHintText: {
+    ...typography.caption,
+    fontSize: 11,
+    color: colors.onSurface2,
+    backgroundColor: colors.surface2,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+    overflow: 'hidden',
+  },
   slotMuted: { opacity: 0 },
   /** 语音条覆盖层：铺满底栏，但不吃手势——手势要留给下面那个按住的加号 */
   overlay: {
@@ -251,7 +284,7 @@ const styles = StyleSheet.create({
   cellPressed: { opacity: 0.55 },
   cellDisabled: { opacity: 0.35 },
   cellIcon: { height: 20, alignItems: 'center', justifyContent: 'center' },
-  cellLabel: { ...typography.caption, fontSize: 10, color: colors.onSurface2 },
+  cellLabel: { ...typography.caption, fontSize: 10, lineHeight: 13, color: colors.onSurface2 },
   cellLabelActive: { color: colors.primary, fontWeight: '600' },
   cellLabelDanger: { color: colors.danger },
 
@@ -277,7 +310,16 @@ const styles = StyleSheet.create({
   crossA: { transform: [{ rotate: '45deg' }] },
   crossB: { transform: [{ rotate: '-45deg' }] },
 
-  arrowGlyph: { fontSize: 13, lineHeight: 15, color: colors.onSurface2 },
+  target: { width: 13, height: 13, alignItems: 'center', justifyContent: 'center' },
+  targetRing: {
+    position: 'absolute',
+    width: 13,
+    height: 13,
+    borderRadius: 13,
+    borderWidth: 1.3,
+    borderColor: colors.onSurface2,
+  },
+  targetDot: { width: 5, height: 5, borderRadius: 5, backgroundColor: colors.onSurface2 },
   checkGlyph: { fontSize: 13, lineHeight: 15, color: colors.primary, fontWeight: '700' },
 
   /* 加号：只有一圈细描边，不填充 */
