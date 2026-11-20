@@ -29,6 +29,12 @@ const EASE_BACK = Easing.out(Easing.quad);
 /** |vy| 超过它才算「想翻页」，慢拖和停住都不翻 */
 const FLICK_VY = 0.3;
 
+/**
+ * 左栏只在这些整点标数字。
+ * 原来写的是「每 3 小时标一个」（03/06/09…），按你给的表换成白名单，其余留空。
+ */
+const HOUR_LABELS = [2, 6, 8, 10, 12, 14, 16, 18, 19, 21, 23];
+
 export interface WeekPage {
   dates: string[];
   label: number | null;
@@ -197,6 +203,34 @@ const WeekPages = memo(function WeekPages({
   pressRef: React.MutableRefObject<((e: ScheduleEvent) => void) | undefined>;
   overlapRef: React.MutableRefObject<((list: ScheduleEvent[]) => void) | undefined>;
 }) {
+  /** 同一天里时间上有交集的日程 id（部分重叠，不是完全相同） */
+  const overlapIds = (list: ScheduleEvent[]): Set<string> => {
+    const ids = new Set<string>();
+    const toMin = (t?: string) => {
+      if (!t) return null;
+      const [h, m] = t.split(':').map(Number);
+      return Number.isNaN(h) || Number.isNaN(m) ? null : h * 60 + m;
+    };
+    const spans = list
+      .map((e) => {
+        const st = toMin(e.startTime);
+        if (st === null) return null;
+        const en = toMin(e.endTime);
+        return { id: e.id, st, en: en ?? st + 60 };
+      })
+      .filter(Boolean) as Array<{ id: string; st: number; en: number }>;
+
+    for (let i = 0; i < spans.length; i++) {
+      for (let j = i + 1; j < spans.length; j++) {
+        if (spans[i].st < spans[j].en && spans[j].st < spans[i].en) {
+          ids.add(spans[i].id);
+          ids.add(spans[j].id);
+        }
+      }
+    }
+    return ids;
+  };
+
   const blockGeom = (e: ScheduleEvent) => {
     if (rowH <= 0) return null;
     const totalH = rowH * hourCount;
@@ -230,7 +264,9 @@ const WeekPages = memo(function WeekPages({
 
           <View style={styles.gridRow}>
             {wk.dates.map((d, idx) => {
-              const groups = groupOverlaps(events[d] ?? []);
+              const list = events[d] ?? [];
+              const groups = groupOverlaps(list);
+              const loose = overlapIds(list);
               return (
                 <View key={d} style={[styles.dayCol, idx > 0 && styles.dayColBorder]}>
                   {groups.map((group) => {
@@ -251,6 +287,8 @@ const WeekPages = memo(function WeekPages({
                     }
                     const overlap = group.length > 1;
                     const c = overlap ? { bg: '#EDEDF4', fg: '#4B4B57' } : colorOf(e);
+                    /** 部分重叠：白底 + 虚线描边，两个框能互相看见 */
+                    const looseOverlap = !overlap && loose.has(e.id);
 
                     /**
                      * 窄列也要能看到东西：
@@ -271,10 +309,11 @@ const WeekPages = memo(function WeekPages({
                           {
                             top: geom.top,
                             height: geom.height,
-                            backgroundColor: c.bg,
+                            backgroundColor: looseOverlap ? 'rgba(255,255,255,0.9)' : c.bg,
                             opacity: pressed ? 0.7 : 1,
                           },
-                          overlap && styles.blockOverlap,
+                          (overlap || looseOverlap) && styles.blockOverlap,
+                          looseOverlap && { borderColor: c.fg },
                         ]}
                       >
                         {showTitle ? (
@@ -341,20 +380,12 @@ export default function WeekGrid({
   const rowH = gridH > 0 ? gridH / hourCount : 0;
 
   /**
-   * 滑动一开始就把表头切到目标周（而不是滑到位才刷）。
-   * 存的是「内容快照」，且只在数据真的追上之后才清掉——
-   * 早清或存索引都会让表头变成「第47周 → 第48周 → 第47周」那种双闪。
+   * 周数只有一个来源：当前周。
+   * 不做预览、不做回退——滑到位、数据换了，表头跟着换，交叉淡入盖住跳变。
    */
-  const [pending, setPending] = useState<{ dates: string[]; label: string } | null>(null);
-  const shownDates = pending?.dates ?? current.dates;
-  const weekText = pending?.label ?? (current.label ? `第${current.label}周` : '');
-  const shownIsThisWeek = pending ? false : isThisWeek;
-
-  useEffect(() => {
-    if (!pending) return;
-    // 新一周的数据已经到位，快照和它一致，这时清掉不会有任何视觉变化
-    if (pending.dates.join('|') === current.dates.join('|')) setPending(null);
-  }, [pending, current.dates]);
+  const shownDates = current.dates;
+  const weekText = current.label ? `第${current.label}周` : '';
+  const shownIsThisWeek = isThisWeek;
 
   const gridHRef = useRef(0);
   const offset = useRef(new Animated.Value(0)).current;
@@ -379,11 +410,6 @@ export default function WeekGrid({
 
   const settle = (dir: 1 | -1, vy: number) => {
     const H = gridHRef.current || 0;
-    const target = weeks[1 + dir] ?? current;
-    setPending({
-      dates: target.dates,
-      label: target.label ? `第${target.label}周` : '',
-    });
     const speed = Math.min(1, Math.abs(vy) / 1.6);
     Animated.timing(offset, {
       toValue: -dir * H,
@@ -404,7 +430,6 @@ export default function WeekGrid({
   };
 
   const cancelWeek = () => {
-    setPending(null);
     Animated.timing(offset, {
       toValue: 0,
       duration: 320,
@@ -480,7 +505,7 @@ export default function WeekGrid({
                   const h = startHour + i;
                   return (
                     <View key={h} style={{ height: rowH }}>
-                      {h % 3 === 0 && h !== startHour ? (
+                      {HOUR_LABELS.includes(h) ? (
                         <Text style={styles.timeText}>{String(h).padStart(2, '0')}</Text>
                       ) : null}
                     </View>
