@@ -47,6 +47,10 @@ interface AlertState {
   title: string;
   message?: string;
   confirmText?: string;
+  /** 传 null 表示只有确认按钮 */
+  cancelText?: string | null;
+  /** 危险操作：确认按钮变红 */
+  danger?: boolean;
   onConfirm?: () => void;
 }
 
@@ -165,10 +169,23 @@ export default function HomeScreen() {
     setSelectedIds(new Set());
   }, []);
 
+  /** 真正执行删除 */
   const deleteSelected = useCallback(() => {
     for (const id of selectedIds) removeEvent(id);
     exitSelect();
   }, [selectedIds, removeEvent, exitSelect]);
+
+  /** 删除前问一次：批量删不可撤销，误触代价太大 */
+  const askDeleteSelected = useCallback(() => {
+    if (selectedIds.size === 0) return;
+    showAlert(
+      `删除选中的 ${selectedIds.size} 条日程？`,
+      '删掉之后不能恢复，要留的话先在设置里导出备份。',
+      deleteSelected,
+      '删除',
+      { cancelText: '取消', danger: true },
+    );
+  }, [selectedIds.size, deleteSelected]);
 
   const hideToast = useCallback(() => {
     Animated.timing(toastY, {
@@ -218,8 +235,9 @@ export default function HomeScreen() {
     message?: string,
     onConfirm?: () => void,
     confirmText = '知道了',
+    extra?: { cancelText?: string | null; danger?: boolean },
   ) => {
-    setAlertState({ title, message, onConfirm, confirmText });
+    setAlertState({ title, message, onConfirm, confirmText, ...extra });
   };
 
   const handleError = (e: unknown) => {
@@ -525,24 +543,22 @@ export default function HomeScreen() {
         </Animated.View>
       ) : null}
 
-      {selectMode ? null : (
-        <Pressable
-          onPress={() => router.push('/settings')}
-          style={({ pressed }) => [
-            styles.settingsBtn,
-            { left: insets.left + sideInset, bottom: bottomInset },
-            pressed && styles.settingsBtnPressed,
-          ]}
-          hitSlop={12}
-        >
-          <SettingsIcon size={22} />
-        </Pressable>
-      )}
+      <Pressable
+        onPress={() => router.push('/settings')}
+        style={({ pressed }) => [
+          styles.settingsBtn,
+          { left: insets.left + sideInset, bottom: bottomInset },
+          pressed && styles.settingsBtnPressed,
+        ]}
+        hitSlop={12}
+      >
+        <SettingsIcon size={22} />
+      </Pressable>
 
-      {/* 左下角：批量选择 / 删除。多选时齿轮让位，它顶到最左边 */}
+      {/* 左下角：批量选择 / 删除，和齿轮同一行 */}
       <Pressable
         onPress={() => {
-          if (selectMode) deleteSelected();
+          if (selectMode) askDeleteSelected();
           else {
             setSelectedIds(new Set());
             setSelectMode(true);
@@ -552,7 +568,8 @@ export default function HomeScreen() {
         style={({ pressed }) => [
           styles.batchBtn,
           {
-            left: insets.left + sideInset + (selectMode ? 0 : 48),
+            // 和齿轮同一行，都在底栏里
+            left: insets.left + sideInset + 48,
             bottom: bottomInset,
           },
           selectMode && styles.batchBtnDanger,
@@ -565,13 +582,13 @@ export default function HomeScreen() {
         </Text>
       </Pressable>
 
-      {/* 多选时的「完成」：占住右下角主按钮的位置 */}
+      {/* 多选时的「完成」：和加号同一行，都在底栏里 */}
       {selectMode ? (
         <Pressable
           onPress={exitSelect}
           style={({ pressed }) => [
             styles.doneBtn,
-            { right: insets.right + sideInset, bottom: bottomInset },
+            { right: insets.right + sideInset + 64, bottom: bottomInset },
             pressed && { opacity: 0.8 },
           ]}
           hitSlop={8}
@@ -605,7 +622,7 @@ export default function HomeScreen() {
         style={[
           styles.fabWrap,
           { right: insets.right + sideInset, bottom: bottomInset },
-          recording || transcribing || selectMode ? styles.fabHidden : null,
+          recording || transcribing ? styles.fabHidden : null,
           {
             transform: [
               { scale: fabPress.interpolate({ inputRange: [0, 1], outputRange: [1, 0.94] }) },
@@ -701,7 +718,8 @@ export default function HomeScreen() {
         title={alertState?.title ?? ''}
         message={alertState?.message}
         confirmText={alertState?.confirmText ?? '知道了'}
-        cancelText={null}
+        cancelText={alertState?.cancelText ?? null}
+        danger={alertState?.danger ?? false}
         onCancel={() => setAlertState(null)}
         onConfirm={() => {
           const fn = alertState?.onConfirm;
