@@ -12,8 +12,8 @@ import {
   View,
 } from 'react-native';
 
-import { minutesBetween, shortDate } from '../lib/date';
-import { colors, eventColors, layout, radius } from '../theme/tokens';
+import { shortDate } from '../lib/date';
+import { colors, eventColors, layout } from '../theme/tokens';
 import type { ScheduleEvent } from '../types';
 
 const SIDEBAR_W = layout.sidebarWidth;
@@ -378,13 +378,13 @@ const WeekPages = memo(function WeekPages({
                           {
                             top: b.top,
                             height: b.height,
-                            backgroundColor: c.bg,
+                            borderColor: c.fg,
                             opacity: pressed ? 0.7 : 1,
                           },
                         ]}
                       >
                         {showTitle ? (
-                          <View style={styles.blockInner}>
+                          <View style={styles.labelMask}>
                             <Text
                               style={[styles.blockTitle, { color: c.fg }]}
                               numberOfLines={1}
@@ -690,13 +690,28 @@ const styles = StyleSheet.create({
   dayColBorder: { borderLeftWidth: 1, borderLeftColor: colors.grid },
   hLine: { borderTopWidth: 1, borderTopColor: colors.grid },
 
+  /**
+   * 日程块：只描边不填充，直角。
+   * 空心之后重叠区不再被任何一层盖住，边框交叉就能看出谁压着谁。
+   */
   block: {
     position: 'absolute',
     left: 1,
     right: 1,
-    borderRadius: radius.sm,
+    borderRadius: 0,
     overflow: 'hidden',
     zIndex: 2,
+    borderWidth: 1.25,
+  },
+  /** 文字遮罩：用底色盖住文字背后的格线与边框，只让文字露出来 */
+  labelMask: {
+    alignSelf: 'flex-start',
+    backgroundColor: colors.surface2,
+    marginTop: 1,
+    marginLeft: 1,
+    paddingHorizontal: 2,
+    paddingBottom: 0.5,
+    borderRadius: 1,
   },
   /** 重叠格：加一条虚线边框，让人一眼看出这不是单条日程 */
   blockOverlap: { borderWidth: 1, borderStyle: 'dashed', borderColor: '#B9B9C8' },
@@ -715,7 +730,7 @@ const styles = StyleSheet.create({
     left: 1,
     right: 1,
     zIndex: 3,
-    borderRadius: radius.sm,
+    borderRadius: 0,
     borderWidth: 1,
     borderStyle: 'dashed',
     borderColor: '#8E8E9C',
