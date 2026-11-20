@@ -35,6 +35,12 @@ const TIME_W = 18;
 /** |vy| 超过它才算「想翻页」，慢拖和停住都不翻 */
 const FLICK_VY = 0.3;
 
+/**
+ * 换周与滚轮共用同一条曲线：两端缓、中间稍快，收尾柔和。
+ * 控制点取自 iOS 的 easeInEaseOut 手感（起势快、末端长尾）。
+ */
+const SWIPE_EASE = REasing.bezier(0.34, 0.72, 0.06, 1);
+
 /** '#RRGGBB' + 透明度 → rgba 字符串；用来做淡化的边框 */
 function alpha(hex: string, a: number): string {
   const h = hex.replace('#', '');
@@ -538,8 +544,16 @@ export default function WeekGrid({
   const shownIsThisWeek = isThisWeek;
 
   const gridHRef = useRef(0);
-  /** 换周位移：UI 线程驱动，拖动/吸附都不经过 JS 渲染 */
-  const offset = useSharedValue(0);
+  /**
+   * 换周入场位移。
+   *
+   * 之前是「拖到相邻页 → 归零 → 换数据」，归零和换数据不在同一帧，
+   * 必然闪出一帧旧内容。现在反过来：先换数据，再让新内容从
+   * 甩动方向滑进来（位移 28pt + 淡入），全程只有一份内容，没有错位可言。
+   */
+  const enter = useSharedValue(0);
+  /** 待入场的甩动方向：等新的三页数据真正到位后再播动画 */
+  const pendingDir = useRef<1 | -1 | 0>(0);
   const pressRef = useRef(onPressEvent);
   pressRef.current = onPressEvent;
   const overlapRef = useRef(onPressOverlap);
@@ -559,26 +573,16 @@ export default function WeekGrid({
         onMoveShouldSetPanResponder: (_, g) =>
           Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
         onPanResponderMove: (_, g) => {
-          const H = gridHRef.current || 0;
-          offset.value = Math.max(-H, Math.min(H, g.dy));
+          // 只做 1/6 的轻微跟随，给一点"抓住了"的反馈，不真的翻页
+          enter.value = Math.max(-22, Math.min(22, g.dy / 6));
         },
         onPanResponderRelease: (_, g) => {
-          const H = gridHRef.current || 0;
           if (Math.abs(g.vy) > FLICK_VY) {
             const dir: 1 | -1 = g.vy < 0 ? 1 : -1;
-            // 甩出去：先滑到相邻整页，然后同帧归零 + 换数据
-            offset.value = withTiming(
-              -dir * H,
-              { duration: Math.round(300 - 80 * Math.min(1, Math.abs(g.vy) / 1.6)), easing: SWIPE_EASE },
-              (finished) => {
-                if (!finished) return;
-                offset.value = 0;
-                runOnJS(finishSwipe)(dir);
-              },
-            );
+            pendingDir.current = dir;
+            onSwipeWeek?.(dir);
           } else {
-            // 没甩动：平滑回到原位
-            offset.value = withTiming(0, { duration: 240, easing: SWIPE_EASE });
+            enter.value = withTiming(0, { duration: 200, easing: SWIPE_EASE });
           }
         },
       }),
@@ -586,16 +590,21 @@ export default function WeekGrid({
     [],
   );
 
+  useEffect(() => {
+    const dir = pendingDir.current;
+    if (!dir) return;
+    pendingDir.current = 0;
+    // 新数据已经渲染，从甩动来的方向滑进来
+    enter.value = dir > 0 ? -28 : 28;
+    enter.value = withTiming(0, { duration: 260, easing: SWIPE_EASE });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [weeks]);
+
   const pagesStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: offset.value }],
+    transform: [{ translateY: enter.value }],
+    // 位移越大越淡，回来时自然恢复
+    opacity: 1 - Math.min(Math.abs(enter.value) / 100, 0.28),
   }));
-
-  /** 同一条曲线：两端缓、中间稍快，收尾柔和 —— 和 iOS 滚轮吸附一致 */
-  const SWIPE_EASE = REasing.bezier(0.34, 0.72, 0.06, 1);
-
-  const finishSwipe = (dir: 1 | -1) => {
-    onSwipeWeek?.(dir);
-  };
 
   const headH = isNarrow ? 30 : layout.headerHeight;
 

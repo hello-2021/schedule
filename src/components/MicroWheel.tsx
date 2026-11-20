@@ -56,11 +56,11 @@ export default function MicroWheel({ values, index, onChange, width = 32, rowHei
         },
         onPanResponderMove: (_, g) => {
           const max = (values.length - 1) * rowHeight;
-          offset.setValue(Math.max(0, Math.min(max, startOffset.current + g.dy)));
+          offset.setValue(Math.max(0, Math.min(max, startOffset.current - g.dy)));
         },
         onPanResponderRelease: (_, g) => {
           // 带一点速度预判：甩得越狠，多走一格
-          const projected = startOffset.current + g.dy + g.vy * 16;
+          const projected = startOffset.current - g.dy - g.vy * 16;
           const max = values.length - 1;
           const target = Math.max(0, Math.min(max, Math.round(projected / rowHeight)));
           snapTo(target);
