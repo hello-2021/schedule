@@ -81,6 +81,9 @@ export default function HomeScreen() {
   const sideInset = 20;
 
   const [weekOffset, setWeekOffset] = useState(0);
+  /** 多选：批量删除日程用 */
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [showAdd, setShowAdd] = useState(false);
 
   /* 解析流程 */
@@ -144,6 +147,28 @@ export default function HomeScreen() {
   /* ---------------- 首次提示 ---------------- */
   const [toastOpen, setToastOpen] = useState(false);
   const toastY = useRef(new Animated.Value(-90)).current;
+
+  const toggleSelect = useCallback((members: ScheduleEvent[]) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      const allSelected = members.every((m) => next.has(m.id));
+      for (const m of members) {
+        if (allSelected) next.delete(m.id);
+        else next.add(m.id);
+      }
+      return next;
+    });
+  }, []);
+
+  const exitSelect = useCallback(() => {
+    setSelectMode(false);
+    setSelectedIds(new Set());
+  }, []);
+
+  const deleteSelected = useCallback(() => {
+    for (const id of selectedIds) removeEvent(id);
+    exitSelect();
+  }, [selectedIds, removeEvent, exitSelect]);
 
   const hideToast = useCallback(() => {
     Animated.timing(toastY, {
@@ -466,6 +491,9 @@ export default function HomeScreen() {
           onSwipeWeek={swipeWeek}
           onPressEvent={(e) => setSelected(e)}
           onPressOverlap={setOverlapList}
+          selectMode={selectMode}
+          selectedIds={selectedIds}
+          onToggleSelect={toggleSelect}
         />
       </View>
 
@@ -497,17 +525,60 @@ export default function HomeScreen() {
         </Animated.View>
       ) : null}
 
+      {selectMode ? null : (
+        <Pressable
+          onPress={() => router.push('/settings')}
+          style={({ pressed }) => [
+            styles.settingsBtn,
+            { left: insets.left + sideInset, bottom: bottomInset },
+            pressed && styles.settingsBtnPressed,
+          ]}
+          hitSlop={12}
+        >
+          <SettingsIcon size={22} />
+        </Pressable>
+      )}
+
+      {/* 左下角：批量选择 / 删除。多选时齿轮让位，它顶到最左边 */}
       <Pressable
-        onPress={() => router.push('/settings')}
+        onPress={() => {
+          if (selectMode) deleteSelected();
+          else {
+            setSelectedIds(new Set());
+            setSelectMode(true);
+          }
+        }}
+        disabled={selectMode && selectedIds.size === 0}
         style={({ pressed }) => [
-          styles.settingsBtn,
-          { left: insets.left + sideInset, bottom: bottomInset },
-          pressed && styles.settingsBtnPressed,
+          styles.batchBtn,
+          {
+            left: insets.left + sideInset + (selectMode ? 0 : 48),
+            bottom: bottomInset,
+          },
+          selectMode && styles.batchBtnDanger,
+          (pressed || (selectMode && selectedIds.size === 0)) && { opacity: 0.55 },
         ]}
-        hitSlop={12}
+        hitSlop={8}
       >
-        <SettingsIcon size={22} />
+        <Text style={[styles.batchBtnText, selectMode && styles.batchBtnTextDanger]}>
+          {selectMode ? `删除 ${selectedIds.size || ''}`.trim() : '批量选择'}
+        </Text>
       </Pressable>
+
+      {/* 多选时的「完成」：占住右下角主按钮的位置 */}
+      {selectMode ? (
+        <Pressable
+          onPress={exitSelect}
+          style={({ pressed }) => [
+            styles.doneBtn,
+            { right: insets.right + sideInset, bottom: bottomInset },
+            pressed && { opacity: 0.8 },
+          ]}
+          hitSlop={8}
+        >
+          <Text style={styles.doneBtnText}>完成</Text>
+        </Pressable>
+      ) : null}
 
       {/* 加载提示：调相册和识别截图时都要有回应，不能让人对着一张静止的表格等 */}
       <Animated.View
@@ -534,7 +605,7 @@ export default function HomeScreen() {
         style={[
           styles.fabWrap,
           { right: insets.right + sideInset, bottom: bottomInset },
-          recording || transcribing ? styles.fabHidden : null,
+          recording || transcribing || selectMode ? styles.fabHidden : null,
           {
             transform: [
               { scale: fabPress.interpolate({ inputRange: [0, 1], outputRange: [1, 0.94] }) },
@@ -721,6 +792,40 @@ const styles = StyleSheet.create({
   toastBtnText: { color: '#fff', fontSize: 11, fontWeight: '600' },
   pressedBtn: { opacity: 0.75, transform: [{ scale: 0.96 }] },
 
+  batchBtn: {
+    position: 'absolute',
+    height: 40,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.outline,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOpacity: 0.06,
+        shadowRadius: 8,
+        shadowOffset: { width: 0, height: 2 },
+      },
+      android: { elevation: 2 },
+      default: {},
+    }),
+  },
+  batchBtnDanger: { backgroundColor: colors.danger, borderColor: 'transparent' },
+  batchBtnText: { fontSize: 13, fontWeight: '600', color: colors.onSurface2 },
+  batchBtnTextDanger: { color: '#FFFFFF' },
+  doneBtn: {
+    position: 'absolute',
+    height: 42,
+    paddingHorizontal: 20,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary,
+  },
+  doneBtnText: { fontSize: 14, fontWeight: '600', color: '#FFFFFF' },
   settingsBtn: {
     position: 'absolute',
     width: 40,
@@ -809,7 +914,8 @@ const styles = StyleSheet.create({
   /** 「回到本周」：居中、半透明，压在日程上也看得见底下的格子 */
   backNowWrap: {
     position: 'absolute',
-    left: 0,
+    // 整体往右挪 24pt：和左下角按钮群错开，不压在小按钮正上方
+    left: 48,
     right: 0,
     alignItems: 'center',
     // 不设 zIndex：这里的层级交给渲染顺序，结果面板 / 详情面板在它后面渲染，自然盖住它

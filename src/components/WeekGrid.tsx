@@ -29,6 +29,10 @@ const EASE_BACK = Easing.out(Easing.quad);
 /** |vy| 超过它才算「想翻页」，慢拖和停住都不翻 */
 const FLICK_VY = 0.3;
 
+/** 多选参数缺省时的稳定引用，避免每次渲染都换新 Set 把 memo 打穿 */
+const EMPTY_IDS: Set<string> = new Set();
+const noop = () => {};
+
 /**
  * 左栏只在这些整点标数字。
  * 原来写的是「每 3 小时标一个」（03/06/09…），按你给的表换成白名单，其余留空。
@@ -50,6 +54,10 @@ interface Props {
   /** 同一时间段有多条完全重叠的日程时，一次性把它们都给出去 */
   onPressOverlap?: (list: ScheduleEvent[]) => void;
   onSwipeWeek?: (delta: 1 | -1) => void;
+  /** 多选模式：点日程 = 选中/取消，不打开详情 */
+  selectMode?: boolean;
+  selectedIds?: Set<string>;
+  onToggleSelect?: (members: ScheduleEvent[]) => void;
 }
 
 export function colorOf(e: ScheduleEvent) {
@@ -168,6 +176,9 @@ const WeekPages = memo(function WeekPages({
   gridH,
   pressRef,
   overlapRef,
+  selectMode,
+  selectedIds,
+  onToggle,
 }: {
   weeks: WeekPage[];
   events: Record<string, ScheduleEvent[]>;
@@ -177,6 +188,9 @@ const WeekPages = memo(function WeekPages({
   gridH: number;
   pressRef: React.MutableRefObject<((e: ScheduleEvent) => void) | undefined>;
   overlapRef: React.MutableRefObject<((list: ScheduleEvent[]) => void) | undefined>;
+  selectMode: boolean;
+  selectedIds: Set<string>;
+  onToggle: (members: ScheduleEvent[]) => void;
 }) {
   const toMin = (t?: string) => {
     if (!t) return null;
@@ -225,7 +239,6 @@ const WeekPages = memo(function WeekPages({
 
     const bars: Bar[] = [];
     const zones: Zone[] = [];
-    const bases: Array<{ st: number; en: number; top: number; height: number }> = [];
     const titled = new Set<string>();
 
     const spans: Array<{ e: ScheduleEvent; st: number; en: number }> = [];
@@ -249,15 +262,19 @@ const WeekPages = memo(function WeekPages({
 
     spans.sort((a, b) => a.st - b.st || b.en - a.en);
 
-    // 聚簇：st < cur.en 才算相交
-    const clusters: Array<{ items: typeof spans; st: number; en: number }> = [];
+    /**
+     * 聚簇：只用「起止完全相同」来分组。
+     *
+     * 部分重叠已经不做特殊显示了——空心描边本来就能看出交叠，
+     * 再切分只会把格子切碎。每个日程各自成簇，走下面只有一条的分支。
+     * （旧的「时段切分」实现留在文件末尾的注释里备用。）
+     */
+    const clusters: Array<{ items: typeof spans; st: number; en: number; key: string }> = [];
     for (const sp of spans) {
-      const cur = clusters[clusters.length - 1];
-      if (!cur || sp.st >= cur.en) clusters.push({ items: [sp], st: sp.st, en: sp.en });
-      else {
-        cur.items.push(sp);
-        cur.en = Math.max(cur.en, sp.en);
-      }
+      const key = `${sp.st}-${sp.en}`;
+      const same = clusters.find((c) => c.key === key);
+      if (same) same.items.push(sp);
+      else clusters.push({ items: [sp], st: sp.st, en: sp.en, key });
     }
 
     for (const c of clusters) {
@@ -276,9 +293,7 @@ const WeekPages = memo(function WeekPages({
         continue;
       }
 
-      // 有重叠：铺白底，再按端点和覆盖数切片
-      const bg = geom(c.st, c.en);
-      if (bg) bases.push({ st: c.st, en: c.en, ...bg });
+      // 起止完全相同：直接画一整块「重叠 N」，不再切片
       const pts = Array.from(new Set(c.items.flatMap((i) => [i.st, i.en]))).sort((a, b) => a - b);
       type Piece = { st: number; en: number; key: string; members: ScheduleEvent[] };
       const pieces: Piece[] = [];
@@ -327,7 +342,7 @@ const WeekPages = memo(function WeekPages({
       }
     }
 
-    return { bars, zones, bases, totalH };
+    return { bars, zones, totalH };
   };
 
   return (
@@ -351,36 +366,29 @@ const WeekPages = memo(function WeekPages({
               const layout = layoutDay(list);
               return (
                 <View key={d} style={[styles.dayCol, idx > 0 && styles.dayColBorder]}>
-                  {/* 不加白底：只把这段里的格线压细压淡，日程块仍然透出底色 */}
-                  {layout.bases.map((b) => (
-                    <View
-                      key={`base-${b.st}-${b.en}`}
-                      pointerEvents="none"
-                      style={[styles.zoneLines, { top: b.top, height: b.height }]}
-                    >
-                      {Array.from({ length: Math.ceil(b.height / rowH) }, (_, i) => (
-                        <View key={i} style={[styles.zoneHairline, { height: rowH }]} />
-                      ))}
-                    </View>
-                  ))}
-
                   {/* 日程：按时间段切好的矩形；重叠段不填色，只画虚线框 */}
                   {layout.bars.map((b) => {
                     const c = colorOf(b.e);
+                    const selected = selectMode && selectedIds.has(b.e.id);
                     const showTitle = b.showTitle && b.height >= 8;
                     const showPlace = showTitle && b.height >= 18 && !!b.e.location;
                     return (
                       <Pressable
                         key={b.key}
-                        onPress={() => pressRef.current?.(b.e)}
+                        onPress={() => {
+                          if (selectMode) onToggle([b.e]);
+                          else pressRef.current?.(b.e);
+                        }}
                         style={({ pressed }) => [
                           styles.block,
                           {
                             top: b.top,
                             height: b.height,
                             borderColor: c.fg,
+                            backgroundColor: selected ? 'rgba(79,70,229,0.14)' : 'transparent',
                             opacity: pressed ? 0.7 : 1,
                           },
+                          selected && styles.blockSelected,
                         ]}
                       >
                         {showTitle ? (
@@ -410,7 +418,10 @@ const WeekPages = memo(function WeekPages({
                   {layout.zones.map((z) => (
                     <Pressable
                       key={z.key}
-                      onPress={() => overlapRef.current?.(z.members)}
+                      onPress={() => {
+                        if (selectMode) onToggle(z.members);
+                        else overlapRef.current?.(z.members);
+                      }}
                       style={({ pressed }) => [
                         styles.zone,
                         {
@@ -447,6 +458,9 @@ export default function WeekGrid({
   onPressEvent,
   onPressOverlap,
   onSwipeWeek,
+  selectMode = false,
+  selectedIds,
+  onToggleSelect,
 }: Props) {
   const { width } = useWindowDimensions();
   const isNarrow = width < 480;
@@ -622,6 +636,9 @@ export default function WeekGrid({
                     gridH={gridH}
                     pressRef={pressRef}
                     overlapRef={overlapRef}
+                    selectMode={selectMode}
+                    selectedIds={selectedIds ?? EMPTY_IDS}
+                    onToggle={onToggleSelect ?? noop}
                   />
                 </Animated.View>
               </View>
@@ -703,6 +720,8 @@ const styles = StyleSheet.create({
     zIndex: 2,
     borderWidth: 1.25,
   },
+  /** 多选态：加粗边框，和普通空心块区分 */
+  blockSelected: { borderWidth: 2 },
   /** 文字遮罩：用底色盖住文字背后的格线与边框，只让文字露出来 */
   labelMask: {
     alignSelf: 'flex-start',
@@ -715,15 +734,6 @@ const styles = StyleSheet.create({
   },
   /** 重叠格：加一条虚线边框，让人一眼看出这不是单条日程 */
   blockOverlap: { borderWidth: 1, borderStyle: 'dashed', borderColor: '#B9B9C8' },
-  /** 重叠簇：不铺白底，改用更细更淡的格线覆盖原来的时间线 */
-  zoneLines: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    zIndex: 1,
-    overflow: 'hidden',
-  },
-  zoneHairline: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.85)' },
   /** 重叠区：透明 + 虚线，底边更细，避免和上下的日程边界混在一起 */
   zone: {
     position: 'absolute',
