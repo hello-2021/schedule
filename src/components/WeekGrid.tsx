@@ -1,5 +1,5 @@
 import dayjs from 'dayjs';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -12,6 +12,14 @@ import {
   View,
 } from 'react-native';
 
+import Reanimated, {
+  Easing as REasing,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+
 import { shortDate } from '../lib/date';
 import { colors, eventColors, layout } from '../theme/tokens';
 import type { ScheduleEvent } from '../types';
@@ -23,8 +31,6 @@ const TIME_W = 18;
  * 松手后带着手指的速度冲出去，然后长尾减速——后段慢的时间要比普通 ease-out 更长，
  * 所以用一条「前段很快逼近终点、后段长时间贴过去」的曲线。
  */
-const EASE_SETTLE = Easing.bezier(0.12, 0.9, 0.2, 1);
-const EASE_BACK = Easing.out(Easing.quad);
 
 /** |vy| 超过它才算「想翻页」，慢拖和停住都不翻 */
 const FLICK_VY = 0.3;
@@ -345,6 +351,15 @@ const WeekPages = memo(function WeekPages({
     return { bars, zones, totalH };
   };
 
+  /** 每天的分段只跟数据、行高有关；选中态变化时不必重算 */
+  const dayLayouts = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof layoutDay>>();
+    for (const wk of weeks) {
+      for (const d of wk.dates) map.set(d, layoutDay(events[d] ?? []));
+    }
+    return map;
+  }, [weeks, events, rowH, hourCount, startHour]);
+
   return (
     <>
       {weeks.map((wk, pageIndex) => (
@@ -363,7 +378,7 @@ const WeekPages = memo(function WeekPages({
           <View style={styles.gridRow}>
             {wk.dates.map((d, idx) => {
               const list = events[d] ?? [];
-              const layout = layoutDay(list);
+              const layout = dayLayouts.get(d) ?? layoutDay(list);
               return (
                 <View key={d} style={[styles.dayCol, idx > 0 && styles.dayColBorder]}>
                   {/* 日程：按时间段切好的矩形；重叠段不填色，只画虚线框 */}
@@ -493,19 +508,17 @@ export default function WeekGrid({
   const shownIsThisWeek = isThisWeek;
 
   const gridHRef = useRef(0);
-  const offset = useRef(new Animated.Value(0)).current;
-  const pendingReset = useRef(false);
+  /**
+   * 换周位移放在 UI 线程：
+   * 之前用 RN 的 Animated + useNativeDriver:false，每帧都要从 JS 推一个值过桥，
+   * 手跟不上、松手后的长尾也会掉帧。改成 shared value 之后，
+   * 手势写值、补间、归零都只在 UI 线程算，JS 卡一下也不影响这一帧。
+   */
+  const offset = useSharedValue(0);
   const pressRef = useRef(onPressEvent);
   pressRef.current = onPressEvent;
   const overlapRef = useRef(onPressOverlap);
   overlapRef.current = onPressOverlap;
-
-  useLayoutEffect(() => {
-    if (pendingReset.current) {
-      pendingReset.current = false;
-      offset.setValue(0);
-    }
-  }, [weeks, offset]);
 
   const onGridLayout = (e: LayoutChangeEvent) => {
     const h = e.nativeEvent.layout.height;
@@ -513,34 +526,31 @@ export default function WeekGrid({
     setGridH(h);
   };
 
+  /** 动画结束后：先把位移归零，再让父组件换数据。
+   *  归零那一刻屏幕上还是旧的一周（正好停在当前位置），换完数据才变，
+   *  所以不会出现「半边新一周半边旧一周」。 */
+  const commitSwipe = (dir: 1 | -1) => {
+    offset.value = 0;
+    onSwipeWeek?.(dir);
+  };
+
   const settle = (dir: 1 | -1, vy: number) => {
     const H = gridHRef.current || 0;
     const speed = Math.min(1, Math.abs(vy) / 1.6);
-    Animated.timing(offset, {
-      toValue: -dir * H,
-      duration: Math.round(400 - 160 * speed),
-      easing: EASE_SETTLE,
-      // JS 驱动：数据切换和归零要落在同一批提交里，否则会闪一帧隔壁周
-      useNativeDriver: false,
-    }).start(() => {
-      pendingReset.current = true;
-      onSwipeWeek?.(dir);
-      requestAnimationFrame(() => {
-        if (pendingReset.current) {
-          pendingReset.current = false;
-          offset.setValue(0);
-        }
-      });
-    });
+    offset.value = withTiming(
+      -dir * H,
+      {
+        duration: Math.round(400 - 160 * speed),
+        easing: REasing.bezier(0.12, 0.9, 0.2, 1),
+      },
+      (finished) => {
+        if (finished) runOnJS(commitSwipe)(dir);
+      },
+    );
   };
 
   const cancelWeek = () => {
-    Animated.timing(offset, {
-      toValue: 0,
-      duration: 320,
-      easing: EASE_BACK,
-      useNativeDriver: false,
-    }).start();
+    offset.value = withTiming(0, { duration: 320, easing: REasing.bezier(0.3, 1.3, 0.5, 1) });
   };
 
   const pan = useMemo(
@@ -551,7 +561,7 @@ export default function WeekGrid({
         onPanResponderMove: (_, g) => {
           // 1:1 跟手，但最多拖出一屏
           const H = gridHRef.current || 0;
-          offset.setValue(Math.max(-H, Math.min(H, g.dy)));
+          offset.value = Math.max(-H, Math.min(H, g.dy));
         },
         onPanResponderRelease: (_, g) => {
           // 只看速度：停住 / 划得慢 → 平滑滑回；短促一甩 → 按方向翻页
@@ -566,6 +576,10 @@ export default function WeekGrid({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+
+  const pagesStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: offset.value }],
+  }));
 
   const headH = isNarrow ? 30 : layout.headerHeight;
 
@@ -619,13 +633,10 @@ export default function WeekGrid({
               </View>
 
               <View style={styles.gridClip}>
-                <Animated.View
+                <Reanimated.View
                   shouldRasterizeIOS
                   renderToHardwareTextureAndroid
-                  style={[
-                    styles.pages,
-                    { height: gridH * 3, top: -gridH, transform: [{ translateY: offset }] },
-                  ]}
+                  style={[styles.pages, { height: gridH * 3, top: -gridH }, pagesStyle]}
                 >
                   <WeekPages
                     weeks={weeks}
@@ -640,7 +651,7 @@ export default function WeekGrid({
                     selectedIds={selectedIds ?? EMPTY_IDS}
                     onToggle={onToggleSelect ?? noop}
                   />
-                </Animated.View>
+                </Reanimated.View>
               </View>
             </>
           ) : null}

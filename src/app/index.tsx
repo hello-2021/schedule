@@ -18,13 +18,13 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import AddCard, { type DraftEvent } from '../components/AddCard';
+import BottomBar from '../components/BottomBar';
 import ConfirmModal from '../components/ConfirmModal';
 import EventDetail from '../components/EventDetail';
 import EventEdit from '../components/EventEdit';
 import PromptModal from '../components/PromptModal';
 import OverlapSheet from '../components/OverlapSheet';
 import ResultSheet from '../components/ResultSheet';
-import SettingsIcon from '../components/SettingsIcon';
 import VoiceBar from '../components/VoiceBar';
 import WeekGrid from '../components/WeekGrid';
 import { AIError, createProvider } from '../lib/ai/provider';
@@ -515,11 +515,6 @@ export default function HomeScreen() {
         />
       </View>
 
-      {/* 底部栏：和顶部日期栏呼应，给周视图一个明确的收口 */}
-      {landscape ? null : (
-        <View style={[styles.bottomBar, { height: bottomBarH }]} pointerEvents="none" />
-      )}
-
       {/* 提示条压在周表头下面，不再盖住「第 N 周」和日期 */}
       {toastOpen ? (
         <Animated.View
@@ -543,79 +538,6 @@ export default function HomeScreen() {
         </Animated.View>
       ) : null}
 
-      <Pressable
-        onPress={() => router.push('/settings')}
-        style={({ pressed }) => [
-          styles.settingsBtn,
-          styles.soft,
-          { left: insets.left + sideInset, bottom: bottomInset },
-          pressed && styles.softPressed,
-        ]}
-        hitSlop={12}
-      >
-        <SettingsIcon size={22} />
-      </Pressable>
-
-      {/* 左下角：批量选择；删除是它右边隔壁的独立按钮 */}
-      <Pressable
-        onPress={() => {
-          if (selectMode) return;
-          setSelectedIds(new Set());
-          setSelectMode(true);
-        }}
-        style={({ pressed }) => [
-          styles.batchBtn,
-          styles.soft,
-          {
-            left: insets.left + sideInset + 48,
-            bottom: bottomInset,
-          },
-          pressed && !selectMode && styles.softPressed,
-          selectMode && { opacity: 0.5 },
-        ]}
-        hitSlop={8}
-      >
-        <Text style={styles.batchBtnText}>批量选择</Text>
-      </Pressable>
-
-      {selectMode ? (
-        <Pressable
-          onPress={askDeleteSelected}
-          disabled={selectedIds.size === 0}
-          style={({ pressed }) => [
-            styles.deleteBtn,
-            styles.soft,
-            {
-              left: insets.left + sideInset + 48 + 92,
-              bottom: bottomInset,
-            },
-            pressed && styles.softPressed,
-            selectedIds.size === 0 && { opacity: 0.45 },
-          ]}
-          hitSlop={8}
-        >
-          <Text style={styles.deleteBtnText}>
-            {selectedIds.size > 0 ? `删除 ${selectedIds.size}` : '删除'}
-          </Text>
-        </Pressable>
-      ) : null}
-
-      {/* 多选时的「完成」：和加号同一行，都在底栏里 */}
-      {selectMode ? (
-        <Pressable
-          onPress={exitSelect}
-          style={({ pressed }) => [
-            styles.doneBtn,
-            styles.soft,
-            { right: insets.right + sideInset + 64, bottom: bottomInset },
-            pressed && styles.softPressed,
-          ]}
-          hitSlop={8}
-        >
-          <Text style={styles.doneBtnText}>完成</Text>
-        </Pressable>
-      ) : null}
-
       {/* 加载提示：调相册和识别截图时都要有回应，不能让人对着一张静止的表格等 */}
       <Animated.View
         style={[styles.loadingWrap, { opacity: loadingOp }]}
@@ -629,37 +551,45 @@ export default function HomeScreen() {
           </View>
       </Animated.View>
 
-      {/* 不在本周时，右下角加号左边浮出「回到本周」 */}
-      {!isThisWeek && !selectMode ? (
-        <BackToNow
-          bottom={bottomInset + 4}
-          right={insets.right + sideInset + 68}
-          onPress={() => setWeekOffset(0)}
-        />
-      ) : null}
+      {/* 底栏：分格工具栏。加号槽位里是原本那个「点按添加 / 按住说话」的按钮 */}
+      <BottomBar
+        selecting={selectMode}
+        selectedCount={selectedIds.size}
+        canBackToNow={!isThisWeek}
+        height={bottomBarH}
+        leftInset={insets.left}
+        rightInset={insets.right}
+        voiceActive={recording || transcribing}
+        onSettings={() => router.push('/settings')}
+        onSelect={() => {
+          if (selectMode) return;
+          setSelectedIds(new Set());
+          setSelectMode(true);
+        }}
+        onDelete={askDeleteSelected}
+        onBackToNow={() => setWeekOffset(0)}
+        onDone={exitSelect}
+        onAdd={() => setShowAdd(true)}
+        addSlot={
+          <Animated.View
+            style={[
+              styles.fabSlot,
+              {
+                transform: [
+                  { scale: fabPress.interpolate({ inputRange: [0, 1], outputRange: [1, 0.94] }) },
+                ],
+              },
+            ]}
+            {...fabPan.panHandlers}
+          >
+            <View style={styles.addRing}>
+              <Text style={styles.addGlyph}>＋</Text>
+            </View>
+          </Animated.View>
+        }
+      />
 
-      {/* 主按钮：点击 = 手动添加，按住 = 说话。
-          录音时不能卸载：卸载就等于丢掉 PanResponder，手指抬起的事件再也收不到，
-          会出现「松手不停」——所以只把它藏起来，让 VoiceBar 盖在上面。 */}
-      <Animated.View
-        style={[
-          styles.fabWrap,
-          { right: insets.right + sideInset, bottom: bottomInset },
-          recording || transcribing ? styles.fabHidden : null,
-          {
-            transform: [
-              { scale: fabPress.interpolate({ inputRange: [0, 1], outputRange: [1, 0.94] }) },
-            ],
-          },
-        ]}
-        {...fabPan.panHandlers}
-      >
-        <View style={styles.fab}>
-          <Text style={styles.fabIcon}>＋</Text>
-        </View>
-      </Animated.View>
-
-      {/* 语音条：从按钮的位置长出来 */}
+      {/* 语音条：贴着底栏上沿浮出来，占满宽度 */}
       <VoiceBar
         visible={recording || transcribing}
         seconds={seconds}
@@ -667,8 +597,8 @@ export default function HomeScreen() {
         hasMetering={voice.hasMetering}
         cancelling={cancelling}
         transcribing={transcribing}
-        right={insets.right + sideInset}
-        bottom={bottomInset}
+        right={insets.right}
+        bottom={bottomBarH}
       />
 
       <AddCard
@@ -754,59 +684,10 @@ export default function HomeScreen() {
   );
 }
 
-/**
- * 「回到本周」。
- * 只在翻到别的周时出现，位置在右下角加号左边。
- */
-function BackToNow({
-  bottom,
-  right,
-  onPress,
-}: {
-  bottom: number;
-  right: number;
-  onPress: () => void;
-}) {
-  const anim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    // 直接在最终位置渐显，不做位移：小胶囊滑上来反而像「飞过来」
-    Animated.timing(anim, {
-      toValue: 1,
-      duration: 220,
-      easing: Easing.bezier(0.22, 1, 0.36, 1),
-      useNativeDriver: Platform.OS !== 'web',
-    }).start();
-  }, [anim]);
-
-  return (
-    <Animated.View
-      pointerEvents="box-none"
-      style={[styles.backNowWrap, { bottom, right, opacity: anim }]}
-    >
-      <Pressable
-        onPress={onPress}
-        style={({ pressed }) => [styles.backNow, pressed && styles.backNowPressed]}
-      >
-        <Text style={styles.backNowText}>回到本周</Text>
-      </Pressable>
-    </Animated.View>
-  );
-}
-
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.surface2 },
   /** 周表区域：只吃顶部安全区，底部留给悬浮控件 */
   gridArea: { flex: 1 },
-  bottomBar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: colors.surface,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.outline,
-  },
 
   toast: {
     position: 'absolute',
@@ -844,116 +725,30 @@ const styles = StyleSheet.create({
   toastBtnText: { color: '#fff', fontSize: 11, fontWeight: '600' },
   pressedBtn: { opacity: 0.75, transform: [{ scale: 0.96 }] },
 
-  batchBtn: {
-    position: 'absolute',
-    height: 40,
-    paddingHorizontal: 14,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   batchBtnText: { fontSize: 13, fontWeight: '600', color: colors.onSurface2 },
-  deleteBtn: {
-    position: 'absolute',
-    height: 40,
-    paddingHorizontal: 14,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   deleteBtnText: { fontSize: 13, fontWeight: '600', color: colors.danger },
-  doneBtn: {
-    position: 'absolute',
-    height: 42,
-    paddingHorizontal: 20,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   doneBtnText: { fontSize: 14, fontWeight: '600', color: colors.primary },
   /** 轻拟物：底色比背景略深，左上亮边、右下暗边，阴影很浅 */
-  soft: {
-    backgroundColor: '#EFF0F7',
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderBottomWidth: 1,
-    borderRightWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.95)',
-    borderLeftColor: 'rgba(255,255,255,0.95)',
-    borderBottomColor: 'rgba(188,193,214,0.85)',
-    borderRightColor: 'rgba(188,193,214,0.85)',
-    ...Platform.select({
-      ios: {
-        shadowColor: '#AEB4CB',
-        shadowOpacity: 0.5,
-        shadowRadius: 5,
-        shadowOffset: { width: 2, height: 3 },
-      },
-      android: { elevation: 2 },
-      default: { boxShadow: '2px 3px 6px rgba(174,180,203,0.5), -1px -1px 3px rgba(255,255,255,0.9)' } as object,
-    }),
-  },
   /** 按下去：光照方向翻过来，像真的被按凹 */
-  softPressed: {
-    backgroundColor: '#E7E8F1',
-    borderTopColor: 'rgba(188,193,214,0.85)',
-    borderLeftColor: 'rgba(188,193,214,0.85)',
-    borderBottomColor: 'rgba(255,255,255,0.95)',
-    borderRightColor: 'rgba(255,255,255,0.95)',
-    shadowOpacity: 0.16,
-    shadowRadius: 2,
-    shadowOffset: { width: 1, height: 1 },
-  },
-  settingsBtn: {
-    position: 'absolute',
-    width: 40,
-    height: 40,
-    borderRadius: radius.md,
+
+  /** 加号槽位：撑满底栏那一格，手势就挂在这里 */
+  fabSlot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  addRing: {
+    width: 30,
+    height: 30,
+    borderRadius: radius.pill,
+    borderWidth: 1.2,
+    borderColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-
+  addGlyph: { fontSize: 16, lineHeight: 18, color: colors.primary, fontWeight: '400' },
   /** 手势容器：和按钮同大小，避免 responder 抢到整屏 */
-  fabWrap: {
-    position: 'absolute',
-    width: 44,
-    height: 44,
-  },
-  fab: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    // 轻拟物：亮边在上、暗边在下，阴影只留一点点接触感，不再「浮」起来
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.45)',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(38,32,120,0.55)',
-    ...Platform.select({
-      ios: {
-        shadowColor: '#3B3499',
-        shadowOpacity: 0.28,
-        shadowRadius: 4,
-        shadowOffset: { width: 1, height: 3 },
-      },
-      android: { elevation: 2 },
-      default: { boxShadow: '1px 3px 5px rgba(59,52,153,0.28)' } as object,
-    }),
-  },
-  fabIcon: { color: '#fff', fontSize: 19, lineHeight: 22, fontWeight: '400' },
-  /** 录音时按钮留在原地但不显示 */
-  fabHidden: { opacity: 0 },
-
   loadingWrap: {
     position: 'absolute',
     left: 0,
     right: 0,
-    top: 0,
-    bottom: 0,
     alignItems: 'center',
-    justifyContent: 'center',
   },
   loadingCard: {
     flexDirection: 'row',
@@ -978,43 +773,4 @@ const styles = StyleSheet.create({
   },
   loadingText: { fontSize: 12.5, color: colors.onSurface2 },
 
-  /** 「回到本周」：居中、半透明，压在日程上也看得见底下的格子 */
-  backNowWrap: {
-    position: 'absolute',
-    // 靠右下角，紧挨着加号左侧
-    alignItems: 'flex-end',
-    // 不设 zIndex：这里的层级交给渲染顺序，结果面板 / 详情面板在它后面渲染，自然盖住它
-  },
-  backNow: {
-    height: 30,
-    paddingHorizontal: 14,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#EFF0F7',
-    borderWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.95)',
-    borderLeftColor: 'rgba(255,255,255,0.95)',
-    borderBottomColor: 'rgba(188,193,214,0.85)',
-    borderRightColor: 'rgba(188,193,214,0.85)',
-    ...Platform.select({
-      ios: {
-        shadowColor: '#AEB4CB',
-        shadowOpacity: 0.45,
-        shadowRadius: 4,
-        shadowOffset: { width: 1, height: 2 },
-      },
-      default: {},
-    }),
-    // 用不透明底色 + 亮暗边框做轻拟物；不再用半透明 + shadow，
-    // 那样 RN 新架构每帧都要从 alpha 推形状，会刷 shadow 警告
-  },
-  backNowPressed: {
-    backgroundColor: '#E7E8F1',
-    borderTopColor: 'rgba(188,193,214,0.85)',
-    borderLeftColor: 'rgba(188,193,214,0.85)',
-    borderBottomColor: 'rgba(255,255,255,0.95)',
-    borderRightColor: 'rgba(255,255,255,0.95)',
-  },
-  backNowText: { fontSize: 12, fontWeight: '600', color: colors.primary },
-});
+  /** 「回到本周」：居中、半透明，压在日程上也看得见底下的格子 */});

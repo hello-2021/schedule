@@ -1,0 +1,267 @@
+import { memo } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  FadeIn,
+  FadeOut,
+  LinearTransition,
+  ZoomIn,
+  ZoomOut,
+} from 'react-native-reanimated';
+
+import { colors, radius, typography } from '../theme/tokens';
+import SettingsIcon from './SettingsIcon';
+
+/**
+ * 底栏：分格工具栏（细线极简）。
+ *
+ * 状态只有两个：
+ * - 常态：设置 · 选择 ·〔回到本周〕· ＋
+ * - 多选：设置 · 选择(选中态) · 删除 ·〔回到本周〕· 完成
+ *
+ * 「回到本周」只在翻到别的周时插进来；最后一个格子是「槽位」——
+ * 常态放加号，多选时换成完成（加号消失）。
+ *
+ * 增删格子用 Reanimated 的 layout 动画，格子宽度变化会自动补间，
+ * 所以整条底栏在状态之间是「滑开 / 收拢」的，而不是瞬间换一版。
+ */
+
+interface Props {
+  selecting: boolean;
+  selectedCount: number;
+  canBackToNow: boolean;
+  onSettings: () => void;
+  onSelect: () => void;
+  onDelete: () => void;
+  onBackToNow: () => void;
+  onDone: () => void;
+  onAdd: () => void;
+  /** 底栏总高（含安全区） */
+  height: number;
+  leftInset: number;
+  rightInset: number;
+  /** 录音中：把加号槽位让给语音条，避免两个东西重叠 */
+  voiceActive: boolean;
+  /** 加号槽位的内容由外部提供：它要挂「点按＝添加、按住＝说话」的手势 */
+  addSlot?: React.ReactNode;
+}
+
+function Cell({
+  label,
+  active,
+  danger,
+  disabled,
+  onPress,
+  children,
+}: {
+  label: string;
+  active?: boolean;
+  danger?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+  children?: React.ReactNode;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [
+        styles.cell,
+        pressed && !disabled && styles.cellPressed,
+        disabled && styles.cellDisabled,
+      ]}
+      hitSlop={4}
+    >
+      <View style={styles.cellIcon}>{children}</View>
+      <Text
+        style={[
+          styles.cellLabel,
+          active && styles.cellLabelActive,
+          danger && styles.cellLabelDanger,
+        ]}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function BottomBar({
+  selecting,
+  selectedCount,
+  canBackToNow,
+  onSettings,
+  onSelect,
+  onDelete,
+  onBackToNow,
+  onDone,
+  onAdd,
+  height,
+  leftInset,
+  rightInset,
+  voiceActive,
+  addSlot,
+}: Props) {
+  const layout = LinearTransition.duration(220);
+  const showBackToNow = canBackToNow && !selecting;
+
+  return (
+    <View style={[styles.bar, { height, paddingLeft: leftInset, paddingRight: rightInset }]}>
+      <View style={styles.row}>
+        <Animated.View layout={layout} style={[styles.slot, styles.slotDivider]}>
+          <Cell label="设置" onPress={onSettings}>
+            <SettingsIcon size={17} />
+          </Cell>
+        </Animated.View>
+
+        <Animated.View layout={layout} style={[styles.slot, styles.slotDivider]}>
+          <Cell label="选择" active={selecting} onPress={onSelect}>
+            <View style={[styles.bracket, selecting && styles.bracketActive]} />
+          </Cell>
+        </Animated.View>
+
+        {selecting ? (
+          <Animated.View
+            layout={layout}
+            entering={FadeIn.duration(160)}
+            exiting={FadeOut.duration(120)}
+            style={styles.slot}
+          >
+            <Cell
+              label={selectedCount > 0 ? `删除 ${selectedCount}` : '删除'}
+              danger
+              disabled={selectedCount === 0}
+              onPress={onDelete}
+            >
+              <View style={styles.cross}>
+                <View style={[styles.crossLine, styles.crossA]} />
+                <View style={[styles.crossLine, styles.crossB]} />
+              </View>
+            </Cell>
+          </Animated.View>
+        ) : null}
+
+        {showBackToNow ? (
+          <Animated.View
+            layout={layout}
+            entering={FadeIn.duration(180)}
+            exiting={FadeOut.duration(120)}
+            style={styles.slot}
+          >
+            <Cell label="回到本周" onPress={onBackToNow}>
+              <Text style={styles.arrowGlyph}>↩</Text>
+            </Cell>
+          </Animated.View>
+        ) : null}
+
+        {/* 槽位：常态是加号，多选时换成完成 */}
+        <Animated.View layout={layout} style={styles.slot}>
+          {selecting ? (
+            <Animated.View
+              key="done"
+              entering={ZoomIn.duration(180)}
+              exiting={ZoomOut.duration(120)}
+              style={styles.slotFill}
+            >
+              <Cell label="完成" active onPress={onDone}>
+                <Text style={styles.checkGlyph}>✓</Text>
+              </Cell>
+            </Animated.View>
+          ) : voiceActive ? (
+            <View style={styles.slotFill} />
+          ) : (
+            <Animated.View
+              key="add"
+              entering={ZoomIn.duration(180)}
+              exiting={ZoomOut.duration(120)}
+              style={styles.slotFill}
+            >
+              {addSlot ?? (
+                <Pressable
+                  onPress={onAdd}
+                  style={({ pressed }) => [styles.addCell, pressed && styles.cellPressed]}
+                  hitSlop={6}
+                >
+                  <View style={styles.addRing}>
+                    <Text style={styles.addGlyph}>＋</Text>
+                  </View>
+                </Pressable>
+              )}
+            </Animated.View>
+          )}
+        </Animated.View>
+      </View>
+    </View>
+  );
+}
+
+export default memo(BottomBar);
+
+const styles = StyleSheet.create({
+  bar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: colors.surface,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.outline,
+    justifyContent: 'center',
+  },
+  row: { flexDirection: 'row', alignItems: 'stretch' },
+  slot: { flex: 1, minWidth: 0 },
+  slotDivider: { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.outline },
+  slotFill: { flex: 1 },
+
+  cell: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    paddingVertical: 4,
+  },
+  cellPressed: { opacity: 0.55 },
+  cellDisabled: { opacity: 0.35 },
+  cellIcon: { height: 18, alignItems: 'center', justifyContent: 'center' },
+  cellLabel: { ...typography.caption, fontSize: 9, color: colors.onSurface2 },
+  cellLabelActive: { color: colors.primary, fontWeight: '600' },
+  cellLabelDanger: { color: colors.danger },
+
+  /* 选择：一个空方框，选中时填成主色方块 */
+  bracket: {
+    width: 13,
+    height: 13,
+    borderRadius: 3,
+    borderWidth: 1.2,
+    borderColor: colors.onSurface2,
+  },
+  bracketActive: { borderColor: colors.primary, backgroundColor: colors.primary },
+
+  /* 删除：一条细十字，和整体线语言一致 */
+  cross: { width: 12, height: 12, alignItems: 'center', justifyContent: 'center' },
+  crossLine: {
+    position: 'absolute',
+    width: 12,
+    height: 1.2,
+    borderRadius: 1,
+    backgroundColor: colors.danger,
+  },
+  crossA: { transform: [{ rotate: '45deg' }] },
+  crossB: { transform: [{ rotate: '-45deg' }] },
+
+  arrowGlyph: { fontSize: 13, lineHeight: 15, color: colors.onSurface2 },
+  checkGlyph: { fontSize: 13, lineHeight: 15, color: colors.primary, fontWeight: '700' },
+
+  /* 加号：只有一圈细描边，不填充 */
+  addCell: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  addRing: {
+    width: 30,
+    height: 30,
+    borderRadius: radius.pill,
+    borderWidth: 1.2,
+    borderColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addGlyph: { fontSize: 16, lineHeight: 18, color: colors.primary, fontWeight: '400' },
+});

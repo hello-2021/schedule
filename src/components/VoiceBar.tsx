@@ -189,7 +189,7 @@ export default function VoiceBar({
 
   const barWidth = Math.min(width - right * 2, 360);
   const drive = hasMetering ? level : idle;
-  const bg = cancelling ? '#DC2626' : colors.primary;
+  const accent = cancelling ? colors.danger : colors.primary;
 
   return (
     <Animated.View
@@ -200,7 +200,9 @@ export default function VoiceBar({
           right,
           bottom,
           width: barWidth,
-          backgroundColor: bg,
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: colors.outline,
+          backgroundColor: colors.surface,
           opacity: expand,
           transform: [
             { translateY: expand.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) },
@@ -272,22 +274,12 @@ export default function VoiceBar({
 }
 
 const styles = StyleSheet.create({
+  /** 极简横条：白底 + 一条细线，不圆角、不投影 */
   bar: {
     position: 'absolute',
-    height: 56,
+    height: 52,
     justifyContent: 'center',
-    borderRadius: radius.sheet,
     overflow: 'hidden',
-    ...Platform.select({
-      ios: {
-        shadowColor: colors.primary,
-        shadowOpacity: 0.28,
-        shadowRadius: 14,
-        shadowOffset: { width: 0, height: 4 },
-      },
-      android: { elevation: 6 },
-      default: { boxShadow: '0 6px 18px rgba(79,70,229,0.28)' } as object,
-    }),
   },
   inner: {
     flexDirection: 'row',
@@ -295,14 +287,14 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 16,
   },
-  dot: { width: 7, height: 7, borderRadius: 7, backgroundColor: '#FCA5A5' },
+  dot: { width: 7, height: 7, borderRadius: 7, backgroundColor: colors.danger },
   /** 扫光：一条竖直的白色柔光，靠 translateX 从左扫到右 */
   sweep: {
     position: 'absolute',
     top: 0,
     bottom: 0,
     width: 90,
-    backgroundColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: 'rgba(79,70,229,0.07)',
   },
   dotIdle: { backgroundColor: '#FDE68A' },
   wave: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 3, height: BAR_H },
@@ -310,11 +302,11 @@ const styles = StyleSheet.create({
     width: 3,
     height: BAR_H,
     borderRadius: 3,
-    backgroundColor: 'rgba(255,255,255,0.88)',
+    backgroundColor: colors.primary,
   },
   time: {
     fontSize: 11.5,
-    color: 'rgba(255,255,255,0.92)',
+    color: colors.onSurface2,
     fontVariant: ['tabular-nums'],
     width: 46,
     textAlign: 'right',
@@ -325,7 +317,7 @@ const styles = StyleSheet.create({
     right: 16,
     bottom: 2,
     fontSize: 8.5,
-    color: 'rgba(255,255,255,0.65)',
+    color: colors.onSurface2,
     textAlign: 'center',
   },
 });
