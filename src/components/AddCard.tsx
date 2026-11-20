@@ -1,6 +1,5 @@
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
-import Animated2, { Easing as REasing, LinearTransition } from 'react-native-reanimated';
 import {
   Animated,
   Easing,
@@ -70,6 +69,36 @@ export default function AddCard({
   const [mode, setMode] = useState<'form' | 'chat'>('form');
   /** 新旧两种形态的透明度：切过去先淡出、换形态后再淡入 */
   const contentFade = useRef(new Animated.Value(1)).current;
+  /**
+   * 卡片高度自己管。
+   *
+   * 之前交给 Reanimated 的 layout 过渡，但卡片是 flex-end 贴底布局：
+   * 高度一变，flex 会先把卡片顶到新位置，动画再从那个位置"回放"，
+   * 所以看到的是「先跳上去再补动画」。现在外层固定高度、内容自然撑开，
+   * 高度用 JS 驱动的 timing 从旧值补到新值，贴底布局下就是上边框平滑移动。
+   */
+  const height = useRef(new Animated.Value(0)).current;
+  const heightKnown = useRef(false);
+  const pendingResize = useRef(false);
+
+  const onContentLayout = (e: { nativeEvent: { layout: { height: number } } }) => {
+    const h = e.nativeEvent.layout.height;
+    if (!h) return;
+    if (!heightKnown.current) {
+      heightKnown.current = true;
+      height.setValue(h);
+      return;
+    }
+    if (!pendingResize.current) return;
+    pendingResize.current = false;
+    Animated.timing(height, {
+      toValue: h,
+      duration: 260,
+      // 非线性：起手快、收尾软
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
+      useNativeDriver: false,
+    }).start();
+  };
 
   useEffect(() => {
     contentFade.setValue(0);
@@ -94,7 +123,10 @@ export default function AddCard({
       toValue: 0,
       duration: 140,
       useNativeDriver: Platform.OS !== 'web',
-    }).start(() => setMode(next));
+    }).start(() => {
+      pendingResize.current = true;
+      setMode(next);
+    });
   };
   /** 关的时候先播退场再卸载，不然卡片是「啪」一下消失的 */
   const [mounted, setMounted] = useState(visible);
@@ -209,10 +241,8 @@ export default function AddCard({
             ]}
             pointerEvents="box-none"
           >
-            <Animated2.View
-          layout={LinearTransition.duration(300).easing(REasing.bezier(0.22, 1, 0.36, 1))}
-          style={styles.card}
-        >
+            <Animated.View style={[styles.cardClip, { height }]}>
+          <View style={styles.card} onLayout={onContentLayout}>
           <Text style={styles.title}>添加日程</Text>
           <Text style={styles.sub}>直接填，或让下面的入口帮你填</Text>
 
@@ -347,7 +377,8 @@ export default function AddCard({
               </View>
             </Animated.View>
           ) : null}
-        </Animated2.View>
+          </View>
+            </Animated.View>
           </Animated.View>
         </View>
       </View>
@@ -370,6 +401,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 20,
   },
+  /** 高度由 JS 驱动补间，这里只负责裁切，避免内容溢出 */
+  cardClip: { width: '100%', maxWidth: 340, overflow: 'hidden', borderRadius: radius.card },
   card: {
     width: '100%',
     maxWidth: 340,
