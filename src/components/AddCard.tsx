@@ -14,6 +14,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import TimeField from './TimeField';
+
 import { normalizeTime } from '../lib/date';
 
 import { colors, motion, radius, spacing, typography } from '../theme/tokens';
@@ -192,26 +194,14 @@ export default function AddCard({ visible, onClose, onSave, onPickImage, onChat,
               />
             </View>
             {/* 截止只有「什么时候到点」，没有时长，所以不显示结束 */}
-            <View style={[styles.field, { width: 88 }]}>
+            <View style={[styles.field, { width: 86 }]}>
               <Text style={styles.label}>{kind === 'deadline' ? '截止' : '开始'}</Text>
-              <TextInput
-                style={styles.input}
-                value={start}
-                onChangeText={setStart}
-                placeholder={kind === 'deadline' ? '23:59' : '09:00'}
-                placeholderTextColor="#BEBECB"
-              />
+              <TimeField value={start} onChange={setStart} />
             </View>
             {kind === 'deadline' ? null : (
-              <View style={[styles.field, { width: 78 }]}>
+              <View style={[styles.field, { width: 86 }]}>
                 <Text style={styles.label}>结束</Text>
-                <TextInput
-                  style={styles.input}
-                  value={end}
-                  onChangeText={setEnd}
-                  placeholder="10:00"
-                  placeholderTextColor="#BEBECB"
-                />
+                <TimeField value={end} onChange={setEnd} />
               </View>
             )}
           </View>
