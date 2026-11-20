@@ -24,8 +24,10 @@ interface Props {
   /** 当前平台有没有真实电平；没有（Web）就退化成匀速呼吸 */
   hasMetering?: boolean;
   /** 与主按钮同一套定位参数，保证「从按钮里长出来」 */
-  right: number;
-  bottom: number;
+  right?: number;
+  bottom?: number;
+  /** 铺满父容器（塞进底栏时用这个） */
+  inline?: boolean;
 }
 
 const BARS = 19;
@@ -47,8 +49,9 @@ export default function VoiceBar({
   transcribing,
   level,
   hasMetering = true,
-  right,
-  bottom,
+  right = 0,
+  bottom = 0,
+  inline = false,
 }: Props) {
   const { width } = useWindowDimensions();
   const expand = useRef(new Animated.Value(0)).current;
@@ -197,9 +200,10 @@ export default function VoiceBar({
       style={[
         styles.bar,
         {
-          right,
-          bottom,
-          width: barWidth,
+          right: inline ? 0 : right,
+          bottom: inline ? 0 : bottom,
+          left: inline ? 0 : undefined,
+          width: inline ? undefined : barWidth,
           borderBottomWidth: StyleSheet.hairlineWidth,
           borderBottomColor: colors.outline,
           backgroundColor: colors.surface,
@@ -222,7 +226,7 @@ export default function VoiceBar({
                 {
                   translateX: sweep.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [-90, barWidth],
+                    outputRange: [-90, inline ? width : barWidth],
                   }),
                 },
               ],

@@ -561,6 +561,16 @@ export default function HomeScreen() {
         leftInset={insets.left}
         rightInset={insets.right}
         voiceActive={recording || transcribing}
+        voiceOverlay={
+          <VoiceInline
+            visible={recording || transcribing}
+            seconds={seconds}
+            level={voice.level}
+            hasMetering={voice.hasMetering}
+            cancelling={cancelling}
+            transcribing={transcribing}
+          />
+        }
         onSettings={() => router.push('/settings')}
         onSelect={() => {
           if (selectMode) return;
@@ -588,18 +598,6 @@ export default function HomeScreen() {
             </View>
           </Animated.View>
         }
-      />
-
-      {/* 语音条：贴着底栏上沿浮出来，占满宽度 */}
-      <VoiceBar
-        visible={recording || transcribing}
-        seconds={seconds}
-        level={voice.level}
-        hasMetering={voice.hasMetering}
-        cancelling={cancelling}
-        transcribing={transcribing}
-        right={insets.right}
-        bottom={bottomBarH}
       />
 
       <AddCard
@@ -685,6 +683,22 @@ export default function HomeScreen() {
   );
 }
 
+/** 录音时盖在底栏上的一整条：白底 + 波形 + 提示，按钮点不到（被盖住且被禁用） */
+function VoiceInline(props: {
+  visible: boolean;
+  seconds: number;
+  level: Animated.Value;
+  hasMetering: boolean;
+  cancelling: boolean;
+  transcribing: boolean;
+}) {
+  return (
+    <View style={styles.voiceInline}>
+      <VoiceBar {...props} inline />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.surface2 },
   /** 周表区域：只吃顶部安全区，底部留给悬浮控件 */
@@ -732,6 +746,7 @@ const styles = StyleSheet.create({
   /** 轻拟物：底色比背景略深，左上亮边、右下暗边，阴影很浅 */
   /** 按下去：光照方向翻过来，像真的被按凹 */
 
+  voiceInline: { flex: 1, backgroundColor: colors.surface },
   /** 加号槽位：撑满底栏那一格，手势就挂在这里 */
   fabSlot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   addRing: {

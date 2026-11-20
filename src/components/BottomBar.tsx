@@ -41,8 +41,10 @@ interface Props {
   safeBottom: number;
   leftInset: number;
   rightInset: number;
-  /** 录音中：把加号槽位让给语音条，避免两个东西重叠 */
+  /** 录音中：其它格子禁用（语音条盖在上面） */
   voiceActive: boolean;
+  /** 录音时盖在底栏上的整条语音 UI */
+  voiceOverlay?: React.ReactNode;
   /** 加号槽位的内容由外部提供：它要挂「点按＝添加、按住＝说话」的手势 */
   addSlot?: React.ReactNode;
 }
@@ -103,6 +105,7 @@ function BottomBar({
   leftInset,
   rightInset,
   voiceActive,
+  voiceOverlay,
   addSlot,
 }: Props) {
   const layout = LinearTransition.duration(220);
@@ -117,13 +120,13 @@ function BottomBar({
     >
       <View style={styles.row}>
         <Animated.View layout={layout} style={[styles.slot, styles.slotDivider]}>
-          <Cell label="设置" onPress={onSettings}>
+          <Cell label="设置" onPress={voiceActive ? noop : onSettings}>
             <SettingsIcon size={17} />
           </Cell>
         </Animated.View>
 
         <Animated.View layout={layout} style={[styles.slot, styles.slotDivider]}>
-          <Cell label="选择" active={selecting} onPress={onSelect}>
+          <Cell label="选择" active={selecting} onPress={voiceActive ? noop : onSelect}>
             <View style={[styles.bracket, selecting && styles.bracketActive]} />
           </Cell>
         </Animated.View>
@@ -156,7 +159,7 @@ function BottomBar({
             exiting={FadeOut.duration(120)}
             style={styles.slot}
           >
-            <Cell label="回到本周" onPress={onBackToNow}>
+            <Cell label="回到本周" onPress={voiceActive ? noop : onBackToNow}>
               <Text style={styles.arrowGlyph}>↩</Text>
             </Cell>
           </Animated.View>
@@ -175,14 +178,12 @@ function BottomBar({
                 <Text style={styles.checkGlyph}>✓</Text>
               </Cell>
             </Animated.View>
-          ) : voiceActive ? (
-            <View style={styles.slotFill} />
           ) : (
             <Animated.View
               key="add"
               entering={ZoomIn.duration(180)}
               exiting={ZoomOut.duration(120)}
-              style={styles.slotFill}
+              style={[styles.slotFill, voiceActive && styles.slotMuted]}
             >
               {addSlot ?? (
                 <Pressable
@@ -199,9 +200,17 @@ function BottomBar({
           )}
         </Animated.View>
       </View>
+
+      {voiceActive && voiceOverlay ? (
+        <View pointerEvents="none" style={styles.overlay}>
+          {voiceOverlay}
+        </View>
+      ) : null}
     </View>
   );
 }
+
+const noop = () => {};
 
 export default memo(BottomBar);
 
@@ -218,6 +227,17 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: 'row', alignItems: 'stretch' },
   slot: { flex: 1, minWidth: 0 },
+  slotMuted: { opacity: 0 },
+  /** 语音条覆盖层：铺满底栏，但不吃手势——手势要留给下面那个按住的加号 */
+  overlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: 'stretch',
+    justifyContent: 'center',
+  },
   slotDivider: { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.outline },
   slotFill: { flex: 1 },
 
