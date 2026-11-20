@@ -42,17 +42,17 @@ export default function DateField({ value, onChange }: { value: string; onChange
         values={YEARS.map(String)}
         index={Math.max(0, YEARS.indexOf(y))}
         onChange={(i) => emit(YEARS[i], m, day)}
-        itemWidth={38}
+        width={40}
       />
       <Text style={styles.sep}>-</Text>
-      <MicroWheel values={MONTHS} index={m - 1} onChange={(i) => emit(y, i + 1, day)} itemWidth={26} />
+      <MicroWheel values={MONTHS} index={m - 1} onChange={(i) => emit(y, i + 1, day)} width={26} />
       <Text style={styles.sep}>-</Text>
-      <MicroWheel values={days} index={day - 1} onChange={(i) => emit(y, m, i + 1)} itemWidth={26} />
+      <MicroWheel values={days} index={day - 1} onChange={(i) => emit(y, m, i + 1)} width={26} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', height: 30 },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', height: 44 },
   sep: { fontSize: 12, color: colors.onSurface2, marginHorizontal: 1 },
 });

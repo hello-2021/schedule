@@ -275,7 +275,14 @@ export default function SettingsScreen() {
           <View style={{ width: 32 }} />
         </View>
 
-        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={styles.body}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          // iOS：键盘弹起时自动把内容顶上去，并且能继续滚到底部
+          automaticallyAdjustKeyboardInsets
+          contentInsetAdjustmentBehavior="automatic"
+        >
           <Text style={styles.section}>个性化</Text>
           <Pressable style={styles.card} onPress={() => router.push('/profile-setup')}>
             <View style={styles.rowBetween}>
