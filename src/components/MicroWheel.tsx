@@ -1,92 +1,130 @@
-import { useMemo, useRef } from 'react';
-import { PanResponder, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef } from 'react';
+import { Animated, Easing, PanResponder, StyleSheet, Text, View } from 'react-native';
 
 import { colors } from '../theme/tokens';
 
 /**
- * 微型滚轮：上下拖动手势切换数值。
+ * 微型滚轮（上下拖），手感参照 UIPickerView。
  *
- * 用 PanResponder 而不是 ScrollView：
- * 卡片本身可纵向滚动，两个纵向 ScrollView 嵌套在 iOS 上会互相抢手势，
- * 之前那版就因此出过问题。这里不做真正的滚动，只按拖动距离换算步数——
- * 拖动 -20pt 就上一个值，+20pt 就下一个值，松手自然停在当前值上。
+ * 两条原则：
+ * 1. 拖动时**不触发 React 渲染**：位移交给 Animated.Value + native driver，
+ *    只有吸附完成才回调一次 onChange。上一版每跨一格就 setState，
+ *    父组件跟着重渲染，所以越滑越卡。
+ * 2. 收尾用非线性曲线（两端缓、中间快），和 iOS 滚轮吸附一致。
  *
- * 高度 44，三行：上一个是淡的、当前是深的、下一个是淡的，一看就知道能上下滑。
+ * 渲染策略：只画当前值上下各两行（5 行）的窗口，视口高 3 行，
+ * 中间一行就是选中值。窗口随 index 变化重建，所以不用关心 60 个分钟数字的性能。
  */
+const ROW = 16;
+const VIEWPORT_ROWS = 3;
+
 interface Props {
   values: string[];
   index: number;
   onChange: (i: number) => void;
   width?: number;
-  /** 每拖动多少 pt 换一个值 */
-  step?: number;
+  rowHeight?: number;
 }
 
-export default function MicroWheel({ values, index, onChange, width = 32, step = 20 }: Props) {
-  // 手势过程放在 ref 里，避免每次 move 都重建 responder
-  const startIndex = useRef(0);
-  const lastEmitted = useRef(-1);
+export default function MicroWheel({ values, index, onChange, width = 32, rowHeight = ROW }: Props) {
+  const offset = useRef(new Animated.Value(index * rowHeight)).current;
+  const indexRef = useRef(index);
+  const startOffset = useRef(index * rowHeight);
+  indexRef.current = index;
+
+  const snapTo = (target: number) => {
+    Animated.timing(offset, {
+      toValue: target * rowHeight,
+      duration: 220,
+      // 两端缓、中间稍快：前半段起势、后半段收尾
+      easing: Easing.bezier(0.34, 0.72, 0.06, 1),
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished && target !== indexRef.current) onChange(target);
+    });
+  };
 
   const pan = useMemo(
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 2 && Math.abs(g.dy) > Math.abs(g.dx),
+        onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 1 && Math.abs(g.dy) > Math.abs(g.dx),
         onPanResponderGrant: () => {
-          startIndex.current = index;
-          lastEmitted.current = index;
+          offset.stopAnimation((v: number) => {
+            startOffset.current = v;
+          });
         },
         onPanResponderMove: (_, g) => {
-          const delta = -Math.round(g.dy / step);
-          const next = Math.max(0, Math.min(values.length - 1, startIndex.current + delta));
-          if (next !== lastEmitted.current) {
-            lastEmitted.current = next;
-            onChange(next);
-          }
+          const max = (values.length - 1) * rowHeight;
+          offset.setValue(Math.max(0, Math.min(max, startOffset.current + g.dy)));
         },
+        onPanResponderRelease: (_, g) => {
+          // 带一点速度预判：甩得越狠，多走一格
+          const projected = startOffset.current + g.dy + g.vy * 16;
+          const max = values.length - 1;
+          const target = Math.max(0, Math.min(max, Math.round(projected / rowHeight)));
+          snapTo(target);
+        },
+        onPanResponderTerminate: () => snapTo(indexRef.current),
         onPanResponderTerminationRequest: () => false,
       }),
-    // index / values 变了要重建，否则闭包里的起始值会过期
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [index, values.length, step],
+    [values.length, rowHeight],
   );
 
-  const prev = values[index - 1];
-  const cur = values[index];
-  const next = values[index + 1];
+  // 外部值变化（换日期导致天数收窄等）时归位
+  useEffect(() => {
+    offset.setValue(index * rowHeight);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index]);
+
+  const lo = Math.max(0, index - 2);
+  const hi = Math.min(values.length - 1, index + 2);
+  const rows = useMemo(
+    () => Array.from({ length: hi - lo + 1 }, (_, k) => lo + k),
+    [lo, hi],
+  );
+
+  /** 视口 3 行；把第 index 行对到中间那一格 */
+  const translateY = useMemo(
+    () =>
+      Animated.subtract(
+        new Animated.Value((VIEWPORT_ROWS - 1) / 2 * rowHeight + lo * rowHeight),
+        offset,
+      ),
+    [lo, offset, rowHeight],
+  );
 
   return (
-    <View style={[styles.wrap, { width }]} {...pan.panHandlers}>
-      <Text style={styles.side} numberOfLines={1}>
-        {prev ?? ''}
-      </Text>
-      <Text style={styles.cur} numberOfLines={1}>
-        {cur}
-      </Text>
-      <Text style={styles.side} numberOfLines={1}>
-        {next ?? ''}
-      </Text>
+    <View style={[styles.wrap, { width, height: rowHeight * VIEWPORT_ROWS }]} {...pan.panHandlers}>
+      <Animated.View style={{ transform: [{ translateY }] }}>
+        {rows.map((i) => (
+          <View key={i} style={[styles.row, { height: rowHeight }]}>
+            <Text style={[styles.item, i === index ? styles.itemActive : null]} numberOfLines={1}>
+              {values[i]}
+            </Text>
+          </View>
+        ))}
+      </Animated.View>
+      {/* 中间选中那一格的底纹 */}
+      <View
+        pointerEvents="none"
+        style={[styles.band, { height: rowHeight, top: rowHeight * ((VIEWPORT_ROWS - 1) / 2) }]}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: {
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  side: {
-    fontSize: 10,
-    lineHeight: 13,
-    color: '#C2C2CE',
-    fontVariant: ['tabular-nums'],
-  },
-  cur: {
-    fontSize: 15,
-    lineHeight: 18,
-    fontWeight: '600',
-    color: colors.onSurface,
-    fontVariant: ['tabular-nums'],
+  wrap: { justifyContent: 'flex-start', overflow: 'hidden' },
+  row: { alignItems: 'center', justifyContent: 'center' },
+  item: { fontSize: 13, color: '#B9B9C6', fontVariant: ['tabular-nums'] },
+  itemActive: { color: colors.onSurface, fontWeight: '600' },
+  band: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    borderRadius: 4,
+    backgroundColor: 'rgba(79,70,229,0.06)',
   },
 });

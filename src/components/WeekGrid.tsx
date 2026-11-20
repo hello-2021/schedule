@@ -12,6 +12,14 @@ import {
   View,
 } from 'react-native';
 
+import Reanimated, {
+  Easing as REasing,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+
 import { normalizeTime, shortDate } from '../lib/date';
 import { colors, eventColors, layout } from '../theme/tokens';
 import type { ScheduleEvent } from '../types';
@@ -403,7 +411,7 @@ const WeekPages = memo(function WeekPages({
                             height: b.height,
                             borderColor: c.fg,
                             // 底边压淡：它只是时间范围的收口，不需要和左右边一样重
-                            borderBottomColor: alpha(c.fg, 0.35),
+                            borderBottomColor: alpha(c.fg, 0.18),
                             backgroundColor: selected ? 'rgba(79,70,229,0.14)' : 'transparent',
                             opacity: pressed ? 0.7 : 1,
                           },
@@ -528,6 +536,8 @@ export default function WeekGrid({
   const shownIsThisWeek = isThisWeek;
 
   const gridHRef = useRef(0);
+  /** 换周位移：UI 线程驱动，拖动/吸附都不经过 JS 渲染 */
+  const offset = useSharedValue(0);
   const pressRef = useRef(onPressEvent);
   pressRef.current = onPressEvent;
   const overlapRef = useRef(onPressOverlap);
@@ -546,14 +556,44 @@ export default function WeekGrid({
       PanResponder.create({
         onMoveShouldSetPanResponder: (_, g) =>
           Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
+        onPanResponderMove: (_, g) => {
+          const H = gridHRef.current || 0;
+          offset.value = Math.max(-H, Math.min(H, g.dy));
+        },
         onPanResponderRelease: (_, g) => {
-          // 最简单的一版：只按甩动方向换周，拖动过程不做位移，也就没有错位可言
-          if (Math.abs(g.vy) > FLICK_VY) onSwipeWeek?.(g.vy < 0 ? 1 : -1);
+          const H = gridHRef.current || 0;
+          if (Math.abs(g.vy) > FLICK_VY) {
+            const dir: 1 | -1 = g.vy < 0 ? 1 : -1;
+            // 甩出去：先滑到相邻整页，然后同帧归零 + 换数据
+            offset.value = withTiming(
+              -dir * H,
+              { duration: Math.round(300 - 80 * Math.min(1, Math.abs(g.vy) / 1.6)), easing: SWIPE_EASE },
+              (finished) => {
+                if (!finished) return;
+                offset.value = 0;
+                runOnJS(finishSwipe)(dir);
+              },
+            );
+          } else {
+            // 没甩动：平滑回到原位
+            offset.value = withTiming(0, { duration: 240, easing: SWIPE_EASE });
+          }
         },
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+
+  const pagesStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: offset.value }],
+  }));
+
+  /** 同一条曲线：两端缓、中间稍快，收尾柔和 —— 和 iOS 滚轮吸附一致 */
+  const SWIPE_EASE = REasing.bezier(0.34, 0.72, 0.06, 1);
+
+  const finishSwipe = (dir: 1 | -1) => {
+    onSwipeWeek?.(dir);
+  };
 
   const headH = isNarrow ? 30 : layout.headerHeight;
 
@@ -607,10 +647,10 @@ export default function WeekGrid({
               </View>
 
               <View style={styles.gridClip}>
-                <View
+                <Reanimated.View
                   shouldRasterizeIOS
                   renderToHardwareTextureAndroid
-                  style={[styles.pages, { height: gridH * 3, top: -gridH }]}
+                  style={[styles.pages, { height: gridH * 3, top: -gridH }, pagesStyle]}
                 >
                   <WeekPages
                     weeks={weeks}
@@ -625,7 +665,7 @@ export default function WeekGrid({
                     selectedIds={selectedIds ?? EMPTY_IDS}
                     onToggle={onToggleSelect ?? noop}
                   />
-                </View>
+                </Reanimated.View>
               </View>
             </>
           ) : null}
