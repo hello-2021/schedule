@@ -732,8 +732,6 @@ const styles = StyleSheet.create({
     paddingBottom: 0.5,
     borderRadius: 1,
   },
-  /** 重叠格：加一条虚线边框，让人一眼看出这不是单条日程 */
-  blockOverlap: { borderWidth: 1, borderStyle: 'dashed', borderColor: '#B9B9C8' },
   /** 重叠区：透明 + 虚线，底边更细，避免和上下的日程边界混在一起 */
   zone: {
     position: 'absolute',
