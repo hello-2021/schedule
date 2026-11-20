@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>周视图重叠日程 · 5 个方向</title>
+<style>
+  :root {
+    --ink: #16161d;
+    --ink2: #6b6b7b;
+    --line: #e6e6ef;
+    --paper: #f6f6fa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px;
+    background: #ececf3;
+    font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
+    color: var(--ink);
+  }
+  h1 { font-size: 15px; margin: 0 0 4px; font-weight: 650; }
+  .sub { font-size: 11px; color: var(--ink2); margin: 0 0 22px; }
+  .row { display: flex; gap: 18px; align-items: flex-start; }
+  .panel {
+    width: 306px;
+    background: #fff;
+    border-radius: 18px;
+    padding: 12px 12px 14px;
+    box-shadow: 0 6px 20px rgba(20, 20, 40, .07);
+  }
+  .cap { font-size: 12px; font-weight: 650; margin-bottom: 2px; }
+  .cap span { color: var(--ink2); font-weight: 400; }
+  .note { font-size: 10px; color: var(--ink2); line-height: 1.5; margin-top: 8px; }
+  .grid {
+    position: relative;
+    margin-top: 10px;
+    border-radius: 10px;
+    background: var(--paper);
+    overflow: hidden;
+  }
+  .hour { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
+  .hour b {
+    position: absolute; left: 4px; top: -6px;
+    font-size: 8px; font-weight: 500; color: #a0a0b2;
+    background: var(--paper); padding: 0 2px;
+  }
+  .ev { position: absolute; overflow: hidden; }
+  .ev .t { font-size: 9px; font-weight: 650; line-height: 1.15; }
+  .ev .m { font-size: 8px; opacity: .72; line-height: 1.2; }
+
+  /* A 并排分栏 */
+  .a-ev { border-radius: 6px; padding: 2px 3px; }
+
+  /* B 堆叠 + 徽标 */
+  .b-ev { border-radius: 6px; padding: 2px 3px; }
+  .b-strip {
+    position: absolute; right: 3px;
+    width: 7px; border-radius: 4px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .b-badge {
+    position: absolute; right: 3px; top: 3px;
+    min-width: 14px; height: 14px; border-radius: 7px;
+    background: #16161d; color: #fff; font-size: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700;
+  }
+
+  /* C 描边空心（直角） */
+  .c-ev {
+    border-radius: 0;
+    background: transparent !important;
+    border-width: 1.5px;
+    border-style: solid;
+    padding: 2px 3px;
+  }
+
+  /* D 泳道（每个日程一行） */
+  .d-axis { display: flex; justify-content: space-between; font-size: 8px; color: #a0a0b2; padding: 2px 0 0 34px; }
+  .d-rows { margin-top: 6px; }
+  .d-row { display: flex; align-items: center; height: 30px; }
+  .d-name { width: 34px; font-size: 8px; color: var(--ink2); line-height: 1.1; }
+  .d-track { position: relative; flex: 1; height: 22px; background: var(--paper); border-radius: 4px; }
+  .d-bar { position: absolute; top: 3px; height: 16px; border-radius: 3px; display: flex; align-items: center; padding: 0 4px; }
+  .d-bar span { font-size: 8px; font-weight: 650; white-space: nowrap; }
+
+  /* E 密度条 */
+  .e-col { position: relative; height: 336px; border-radius: 8px; background: var(--paper); overflow: hidden; }
+  .e-ticks { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
+  .e-tick { position: absolute; left: 4px; font-size: 8px; color: #a0a0b2; }
+  .e-band { position: absolute; left: 26px; right: 6px; }
+  .e-hint { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .e-pill {
+    font-size: 8px; padding: 3px 6px; border-radius: 6px;
+    background: #f1f1f7; color: var(--ink2);
+  }
+</style>
+</head>
+<body>
+
+<h1>周视图 · 重叠日程的 5 个方向</h1>
+<p class="sub">同一组数据：高数 8:00–9:45、例会 9:30–10:00（部分重叠）、大物 10:15–12:00、两节实验 14:00–14:50（完全重叠）、晚课 19:00–20:45</p>
+
+<div class="row">
+  <section class="panel">
+    <div class="cap">A · 并排分栏 <span>／保留圆角</span></div>
+    <div class="grid" id="ga"></div>
+    <div class="note">Google 日历的老办法：重叠时按列均分宽度，每列一个日程。信息最全，代价是窄列文字放不下。</div>
+  </section>
+
+  <section class="panel">
+    <div class="cap">B · 主次堆叠 <span>／圆角 + 徽标</span></div>
+    <div class="grid" id="gb"></div>
+    <div class="note">只给主日程整块位置，被压住的收成右侧细条 + 角标数字，点角标展开这一段的所有日程。</div>
+  </section>
+
+  <section class="panel">
+    <div class="cap">C · 描边空心 <span>／取消圆角</span></div>
+    <div class="grid" id="gc"></div>
+    <div class="note">全部只描边不填色，重叠区两圈边框交叉，天然可读。直角 + 细边框更像「表格」，扫读最快。</div>
+  </section>
+
+  <section class="panel">
+    <div class="cap">D · 泳道 <span>／吃掉纵向空间</span></div>
+    <div class="d-axis"><span>8:00</span><span>12:00</span><span>16:00</span><span>21:00</span></div>
+    <div class="d-rows" id="gd"></div>
+    <div class="note">每个日程独占一行，横轴是时间。重叠在结构上不存在——想遮挡都没有机会。代价是一天 6 节课就要 6 行。</div>
+  </section>
+
+  <section class="panel">
+    <div class="cap">E · 密度带 <span>／不画块</span></div>
+    <div class="e-col" id="ge"></div>
+    <div class="e-hint" id="geh"></div>
+    <div class="note">只表达「几点忙、忙到什么程度」，具体是什么点一下再看。小屏最省地方，但丢失了日程之间的视觉区分。</div>
+  </section>
+</div>
+
+<script>
+const START = 8, END = 21;             // 8:00 - 21:00
+const H = 26;                          // 每小时像素
+const EVENTS = [
+  { id:'a', t:'高等数学', m:'博5-B106', s:'08:00', e:'09:45', bg:'#DBEAFE', fg:'#1E3A8A' },
+  { id:'b', t:'班级例会', m:'博1-A203', s:'09:30', e:'10:00', bg:'#BAE6FD', fg:'#075985' },
+  { id:'c', t:'大学物理', m:'博2-C101', s:'10:15', e:'12:00', bg:'#FDE68A', fg:'#78350F' },
+  { id:'d', t:'实验课·组A', m:'实验楼', s:'14:00', e:'14:50', bg:'#FECACA', fg:'#7F1D1D' },
+  { id:'e', t:'实验课·组B', m:'实验楼', s:'14:00', e:'14:50', bg:'#FECACA', fg:'#7F1D1D' },
+  { id:'f', t:'概率论', m:'博4-D210', s:'19:00', e:'20:45', bg:'#E9D5FF', fg:'#4C1D95' },
+];
+
+const min = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const y = (t) => ((min(t) - START * 60) / 60) * H;
+const h = (s, e) => ((min(e) - min(s)) / 60) * H;
+
+/** 贪心分列：能给每个重叠日程算出一条不冲突的列 */
+function lanes(list) {
+  const items = list.map((e) => ({ e, s: min(e.s), en: min(e.e) })).sort((a, b) => a.s - b.s || b.en - a.en);
+  const out = new Map();
+  let cluster = [];
+  let end = -1;
+  const flush = () => {
+    const laneEnd = [];
+    for (const it of cluster) {
+      let lane = laneEnd.findIndex((t) => t <= it.s);
+      if (lane === -1) { lane = laneEnd.length; laneEnd.push(0); }
+      laneEnd[lane] = it.en;
+      out.set(it.e.id, lane);
+    }
+    cluster = [];
+  };
+  for (const it of items) {
+    if (it.s >= end) { flush(); end = it.en; }
+    else end = Math.max(end, it.en);
+    cluster.push(it);
+  }
+  flush();
+  return out;
+}
+
+function hourlyLines(el) {
+  for (let hh = START; hh <= END; hh++) {
+    const d = document.createElement('div');
+    d.className = 'hour';
+    d.style.top = (hh - START) * H + 'px';
+    d.innerHTML = `<b>${String(hh).padStart(2, '0')}</b>`;
+    el.appendChild(d);
+  }
+}
+
+function gridBox(el, hp) {
+  el.style.height = (hp || (END - START) * H) + 'px';
+  hourlyLines(el);
+  return el;
+}
+
+/* ---------- A 并排分栏 ---------- */
+(function () {
+  const el = gridBox(document.getElementById('ga'));
+  const lane = lanes(EVENTS);
+  const count = Math.max(...[...lane.values()]) + 1;
+  const w = (306 - 24) / count;
+  for (const e of EVENTS) {
+    const d = document.createElement('div');
+    d.className = 'ev a-ev';
+    const l = lane.get(e.id);
+    d.style.cssText = `top:${y(e.s) + 1}px;height:${h(e.s, e.e) - 2}px;left:${l * w + 2}px;width:${w - 4}px;background:${e.bg}`;
+    d.innerHTML = `<div class="t" style="color:${e.fg}">${e.t}</div><div class="m" style="color:${e.fg}">${e.m}</div>`;
+    el.appendChild(d);
+  }
+})();
+
+/* ---------- B 主次堆叠 ---------- */
+(function () {
+  const el = gridBox(document.getElementById('gb'));
+  const lane = lanes(EVENTS);
+  const count = Math.max(...[...lane.values()]) + 1;
+  for (const e of EVENTS) {
+    const main = lane.get(e.id) === 0;
+    const d = document.createElement('div');
+    d.className = 'ev';
+    const top = y(e.s) + 1, hh = h(e.s, e.e) - 2;
+    if (main) {
+      d.className += ' b-ev';
+      d.style.cssText = `top:${top}px;height:${hh}px;left:2px;width:270px;background:${e.bg}`;
+      d.innerHTML = `<div class="t" style="color:${e.fg}">${e.t}</div><div class="m" style="color:${e.fg}">${e.m}</div>`;
+    } else {
+      d.className += ' b-strip';
+      d.style.cssText = `top:${top}px;height:${hh}px;background:${e.fg}`;
+    }
+    el.appendChild(d);
+  }
+  const badge = document.createElement('div');
+  badge.className = 'b-badge';
+  badge.textContent = '2';
+  badge.style.top = y('09:30') + 2 + 'px';
+  badge.style.right = '2px';
+  el.appendChild(badge);
+})();
+
+/* ---------- C 描边空心 ---------- */
+(function () {
+  const el = gridBox(document.getElementById('gc'));
+  const lane = lanes(EVENTS);
+  const count = Math.max(...[...lane.values()]) + 1;
+  const w = (306 - 24) / count;
+  for (const e of EVENTS) {
+    const d = document.createElement('div');
+    d.className = 'ev c-ev';
+    const l = lane.get(e.id);
+    d.style.cssText = `top:${y(e.s) + 1}px;height:${h(e.s, e.e) - 2}px;left:${l * w + 2}px;width:${w - 4}px;border-color:${e.fg};color:${e.fg}`;
+    d.innerHTML = `<div class="t">${e.t}</div><div class="m">${e.m}</div>`;
+    el.appendChild(d);
+  }
+})();
+
+/* ---------- D 泳道 ---------- */
+(function () {
+  const el = document.getElementById('gd');
+  const total = (END - START) * 60;
+  for (const e of EVENTS) {
+    const row = document.createElement('div');
+    row.className = 'd-row';
+    const left = ((min(e.s) - START * 60) / total) * 100;
+    const width = ((min(e.e) - min(e.s)) / total) * 100;
+    row.innerHTML = `
+      <div class="d-name">${e.t.slice(0, 4)}</div>
+      <div class="d-track">
+        <div class="d-bar" style="left:${left}%;width:${width}%;background:${e.bg}">
+          <span style="color:${e.fg}">${e.s}–${e.e}</span>
+        </div>
+      </div>`;
+    el.appendChild(row);
+  }
+})();
+
+/* ---------- E 密度带 ---------- */
+(function () {
+  const el = document.getElementById('ge');
+  el.style.height = (END - START) * 26 + 'px';
+  const rows = (END - START) * 26;
+  for (let hh = START; hh <= END; hh++) {
+    const d = document.createElement('div');
+    d.className = 'e-ticks';
+    d.style.top = (hh - START) * 26 + 'px';
+    el.appendChild(d);
+    const tick = document.createElement('div');
+    tick.className = 'e-tick';
+    tick.style.top = (hh - START) * 26 + 1 + 'px';
+    tick.textContent = String(hh).padStart(2, '0');
+    el.appendChild(tick);
+  }
+  const step = 15;
+  for (let t = START * 60; t < END * 60; t += step) {
+    const n = EVENTS.filter((e) => min(e.s) < t + step && min(e.e) > t).length;
+    if (!n) continue;
+    const band = document.createElement('div');
+    band.className = 'e-band';
+    band.style.top = ((t - START * 60) / 60) * 26 + 'px';
+    band.style.height = (step / 60) * 26 + 'px';
+    band.style.background = n === 1 ? 'rgba(99,102,241,.16)' : n === 2 ? 'rgba(99,102,241,.38)' : 'rgba(99,102,241,.62)';
+    el.appendChild(band);
+  }
+  const hint = document.getElementById('geh');
+  for (const e of EVENTS) {
+    const p = document.createElement('span');
+    p.className = 'e-pill';
+    p.textContent = `${e.s} ${e.t}`;
+    hint.appendChild(p);
+  }
+})();
+</script>
+</body>
+</html>

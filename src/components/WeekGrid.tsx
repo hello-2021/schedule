@@ -351,13 +351,17 @@ const WeekPages = memo(function WeekPages({
               const layout = layoutDay(list);
               return (
                 <View key={d} style={[styles.dayCol, idx > 0 && styles.dayColBorder]}>
-                  {/* 纯白底：只盖住这段重叠区里的时间格线，日程块画在它上面 */}
+                  {/* 不加白底：只把这段里的格线压细压淡，日程块仍然透出底色 */}
                   {layout.bases.map((b) => (
                     <View
                       key={`base-${b.st}-${b.en}`}
                       pointerEvents="none"
-                      style={[styles.zoneBase, { top: b.top, height: b.height }]}
-                    />
+                      style={[styles.zoneLines, { top: b.top, height: b.height }]}
+                    >
+                      {Array.from({ length: Math.ceil(b.height / rowH) }, (_, i) => (
+                        <View key={i} style={[styles.zoneHairline, { height: rowH }]} />
+                      ))}
+                    </View>
                   ))}
 
                   {/* 日程：按时间段切好的矩形；重叠段不填色，只画虚线框 */}
@@ -696,14 +700,15 @@ const styles = StyleSheet.create({
   },
   /** 重叠格：加一条虚线边框，让人一眼看出这不是单条日程 */
   blockOverlap: { borderWidth: 1, borderStyle: 'dashed', borderColor: '#B9B9C8' },
-  /** 重叠簇的纯白底：只遮时间格线，日程块盖在它上面 */
-  zoneBase: {
+  /** 重叠簇：不铺白底，改用更细更淡的格线覆盖原来的时间线 */
+  zoneLines: {
     position: 'absolute',
     left: 0,
     right: 0,
     zIndex: 1,
-    backgroundColor: '#FFFFFF',
+    overflow: 'hidden',
   },
+  zoneHairline: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.85)' },
   /** 重叠区：透明 + 虚线，底边更细，避免和上下的日程边界混在一起 */
   zone: {
     position: 'absolute',
