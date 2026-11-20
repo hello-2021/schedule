@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import DateField from './DateField';
 import TimeField from './TimeField';
 
 import { normalizeTime } from '../lib/date';
@@ -182,17 +183,12 @@ export default function AddCard({ visible, onClose, onSave, onPickImage, onChat,
             />
           </View>
 
+          <View style={styles.field}>
+            <Text style={styles.label}>日期</Text>
+            <DateField value={date} onChange={setDate} />
+          </View>
+
           <View style={styles.row}>
-            <View style={[styles.field, { flex: 1 }]}>
-              <Text style={styles.label}>日期</Text>
-              <TextInput
-                style={styles.input}
-                value={date}
-                onChangeText={setDate}
-                placeholder="2026-11-20"
-                placeholderTextColor="#BEBECB"
-              />
-            </View>
             {/* 截止只有「什么时候到点」，没有时长，所以不显示结束 */}
             <View style={[styles.field, { width: 86 }]}>
               <Text style={styles.label}>{kind === 'deadline' ? '截止' : '开始'}</Text>

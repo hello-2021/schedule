@@ -2,6 +2,7 @@ import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
 
 import { normalizeTime } from '../lib/date';
+import DateField from './DateField';
 import TimeField from './TimeField';
 import {
   Animated,
@@ -150,17 +151,12 @@ export default function EventEdit({ event, onClose, onSave }: Props) {
               />
             </View>
 
+            <View style={styles.field}>
+              <Text style={styles.label}>日期</Text>
+              <DateField value={date} onChange={setDate} />
+            </View>
+
             <View style={styles.row}>
-              <View style={[styles.field, { flex: 1 }]}>
-                <Text style={styles.label}>日期</Text>
-                <TextInput
-                  style={styles.input}
-                  value={date}
-                  onChangeText={setDate}
-                  placeholder="2026-11-20"
-                  placeholderTextColor="#BEBECB"
-                />
-              </View>
               <View style={[styles.field, { width: 86 }]}>
                 <Text style={styles.label}>{isDeadline ? '截止' : '开始'}</Text>
                 <TimeField value={start} onChange={setStart} />
