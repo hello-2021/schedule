@@ -199,6 +199,7 @@ export default function VoiceBar({
       pointerEvents="none"
       style={[
         styles.bar,
+        cancelling && styles.barDanger,
         {
           right: inline ? 0 : right,
           bottom: inline ? 0 : bottom,
@@ -239,6 +240,7 @@ export default function VoiceBar({
         <Animated.View
           style={[
             styles.dot,
+            cancelling && styles.dotDanger,
             transcribing && styles.dotIdle,
             {
               opacity: transcribing
@@ -286,6 +288,24 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
+  /**
+   * 取消态：不新增元素、不换底色，只给「原来这条」加红描边和外发光。
+   * 白底保留 → 文字仍是深色，可读性最好；红边 + 光晕给足危险信号。
+   */
+  barDanger: {
+    borderWidth: 2,
+    borderColor: colors.danger,
+    ...Platform.select({
+      ios: {
+        shadowColor: colors.danger,
+        shadowOpacity: 0.45,
+        shadowRadius: 14,
+        shadowOffset: { width: 0, height: 0 },
+      },
+      android: { elevation: 6 },
+      default: { boxShadow: '0 0 16px rgba(220,38,38,0.45)' } as object,
+    }),
+  },
   inner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -303,8 +323,9 @@ const styles = StyleSheet.create({
   },
   dotIdle: { backgroundColor: '#FDE68A' },
   wave: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 3, height: BAR_H },
-  barItemDanger: { backgroundColor: '#FFFFFF' },
-  textDanger: { color: 'rgba(255,255,255,0.92)' },
+  dotDanger: { backgroundColor: colors.danger },
+  barItemDanger: { backgroundColor: colors.danger },
+  textDanger: { color: colors.danger, fontWeight: '600' },
   barItem: {
     width: 3,
     height: BAR_H,

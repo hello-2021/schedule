@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>按住说话 · 状态设计</title>
+<style>
+  :root{--ink:#16161d;--ink2:#6b6b7b;--line:#e8e8f0;--primary:#4f46e5;--danger:#dc2626;--paper:#f6f6fb}
+  *{box-sizing:border-box}
+  body{margin:0;padding:22px;background:#ececf3;font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;color:var(--ink)}
+  h1{font-size:14px;margin:0 0 3px}
+  .sub{font-size:10.5px;color:var(--ink2);margin:0 0 18px}
+  .row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+  .panel{width:330px;background:#fff;border-radius:14px;padding:12px;box-shadow:0 4px 16px rgba(20,20,40,.06)}
+  .cap{font-size:11.5px;font-weight:650;margin-bottom:2px}
+  .cap span{font-weight:400;color:var(--ink2);font-size:10px}
+  .note{font-size:9.5px;color:var(--ink2);line-height:1.55;margin-top:10px}
+  .bar{position:relative;height:64px;margin-top:12px;display:flex;align-items:stretch;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .cell{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:9px;color:var(--ink2);border-right:1px solid var(--line)}
+  .cell:last-child{border-right:none}
+  .cell b{font-size:13px;font-weight:500}
+  .wave{display:flex;align-items:center;gap:3px}
+  .wave i{width:3px;border-radius:3px;background:var(--primary);display:block}
+  .voice{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:#fff}
+  .voice .inner{display:flex;align-items:center;gap:10px}
+  .voice .t{font-size:11px;font-variant:tabular-nums;color:var(--ink2)}
+  .voice .hint{font-size:8.5px;color:var(--ink2)}
+  .dot{width:7px;height:7px;border-radius:7px;background:var(--danger)}
+
+  /* A 原框变红发光 */
+  .a .voice{background:var(--danger);box-shadow:0 0 0 1px rgba(220,38,38,.35),0 0 18px rgba(220,38,38,.55)}
+  .a .wave i{background:#fff}
+  .a .voice .t,.a .voice .hint{color:#fff}
+
+  /* B 白框 + 红色描边 + 外发光 */
+  .b .voice{background:#fff;box-shadow:inset 0 0 0 2px var(--danger),0 0 16px rgba(220,38,38,.45)}
+  .b .wave i{background:var(--danger)}
+  .b .voice .hint{color:var(--danger);font-weight:600}
+
+  /* C 白框 + 顶部红色提示条 */
+  .c .voice{background:#fff}
+  .c .voice .pill{margin-top:2px;font-size:8.5px;color:#fff;background:var(--danger);padding:2px 8px;border-radius:9px;box-shadow:0 0 10px rgba(220,38,38,.5)}
+  .c .wave i{background:var(--primary)}
+
+  /* D 波形变红 + 底边红色进度线 */
+  .d .voice{background:#fff}
+  .d .wave i{background:var(--danger)}
+  .d .voice .hint{color:var(--ink2)}
+  .d .voice .edge{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--danger);box-shadow:0 0 12px rgba(220,38,38,.65)}
+</style></head><body>
+<h1>按住说话 · 取消状态 4 个方向</h1>
+<p class="sub">同样在底栏位置，只有「上滑到取消区」时的表现不同；左边是常态的语音条作为对照。</p>
+
+<div class="row">
+  <section class="panel">
+    <div class="cap">常态 <span>／按住录音中</span></div>
+    <div class="bar">
+      <div class="cell"><b>⚙</b>设置</div><div class="cell"><b>□</b>选择</div><div class="cell"><b>＋</b></div>
+      <div class="voice">
+        <div class="inner">
+          <span class="dot" style="background:#4f46e5"></span>
+          <div class="wave">
+            <i style="height:8px"></i><i style="height:14px"></i><i style="height:20px"></i><i style="height:12px"></i><i style="height:17px"></i><i style="height:9px"></i><i style="height:15px"></i>
+          </div>
+          <span class="t">3.2"</span>
+        </div>
+        <div class="hint">松开发送 · 上滑取消</div>
+      </div>
+    </div>
+    <div class="note">白底细线横条，波形是主色，右侧秒数。整条正好覆盖底栏的按钮格。</div>
+  </section>
+
+  <section class="panel a">
+    <div class="cap">A · 原框整体变红发光 <span>／你说的"原来的提示框变红"</span></div>
+    <div class="bar">
+      <div class="cell"><b>⚙</b>设置</div><div class="cell"><b>□</b>选择</div><div class="cell"><b>＋</b></div>
+      <div class="voice">
+        <div class="inner">
+          <span class="dot" style="background:#fff;opacity:.9"></span>
+          <div class="wave">
+            <i style="height:8px"></i><i style="height:14px"></i><i style="height:20px"></i><i style="height:12px"></i><i style="height:9px"></i>
+          </div>
+          <span class="t">3.2"</span>
+        </div>
+        <div class="hint">松开取消</div>
+      </div>
+    </div>
+    <div class="note">同一个框，底色换成危险红 + 外发光（阴影扩散），波形和文字转白。位置完全不变，所以不会有"新出现一条红条"的错位感。</div>
+  </section>
+
+  <section class="panel b">
+    <div class="cap">B · 白框 + 红色描边发光</div>
+    <div class="bar">
+      <div class="cell"><b>⚙</b>设置</div><div class="cell"><b>□</b>选择</div><div class="cell"><b>＋</b></div>
+      <div class="voice">
+        <div class="inner">
+          <span class="dot"></span>
+          <div class="wave">
+            <i style="height:8px"></i><i style="height:14px"></i><i style="height:20px"></i><i style="height:12px"></i><i style="height:9px"></i>
+          </div>
+          <span class="t">3.2"</span>
+        </div>
+        <div class="hint">松开取消</div>
+      </div>
+    </div>
+    <div class="note">保持白底（文字仍深色，可读性最好），用 2pt 红描边 + 外发光表达危险。对比度最高，但"发光"感比 A 弱。</div>
+  </section>
+
+  <section class="panel c">
+    <div class="cap">C · 白框 + 顶部红色胶囊</div>
+    <div class="bar">
+      <div class="cell"><b>⚙</b>设置</div><div class="cell"><b>□</b>选择</div><div class="cell"><b>＋</b></div>
+      <div class="voice">
+        <div class="inner">
+          <span class="dot"></span>
+          <div class="wave">
+            <i style="height:8px"></i><i style="height:14px"></i><i style="height:20px"></i><i style="height:12px"></i><i style="height:9px"></i>
+          </div>
+          <span class="t">3.2"</span>
+        </div>
+        <div class="pill">松开取消</div>
+      </div>
+    </div>
+    <div class="note">只把提示文字包成红色胶囊，波形与底色不动。最克制，但"危险"信号弱，容易手滑松开。</div>
+  </section>
+
+  <section class="panel d">
+    <div class="cap">D · 波形变红 + 底部红线</div>
+    <div class="bar">
+      <div class="cell"><b>⚙</b>设置</div><div class="cell"><b>□</b>选择</div><div class="cell"><b>＋</b></div>
+      <div class="voice">
+        <div class="inner">
+          <span class="dot"></span>
+          <div class="wave">
+            <i style="height:8px"></i><i style="height:14px"></i><i style="height:20px"></i><i style="height:12px"></i><i style="height:9px"></i>
+          </div>
+          <span class="t">3.2"</span>
+        </div>
+        <div class="hint">松手取消 · 上滑到此处</div>
+        <div class="edge"></div>
+      </div>
+    </div>
+    <div class="note">底边一条红色发光线往上溢，像"危险水位"。指示明确且不改变文字对比度，但红色面积最小。</div>
+  </section>
+</div>
+</body></html>
