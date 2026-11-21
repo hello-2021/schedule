@@ -82,7 +82,7 @@ export default function SearchHint({ onPick }: { onPick?: (text: string) => void
 
   return (
     <View style={styles.wrap} pointerEvents={onPick ? 'auto' : 'none'}>
-      <Text style={styles.label}>试试说</Text>
+      <Text style={styles.label}>试着问</Text>
       <Pressable onPress={() => onPick?.(SUGGESTIONS[index])} hitSlop={8}>
         <Animated.View
           style={{ opacity: fade, transform: [{ translateY: shift }] }}
