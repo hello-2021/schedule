@@ -15,6 +15,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import EventDetail from '../components/EventDetail';
+import SearchHint from '../components/SearchHint';
 import { AIError, createProvider } from '../lib/ai/provider';
 import { useSafeBack } from '../lib/navigation';
 import { matchKeyword, parseSearchQuery, pickByModel, runSearch, type SearchQuery } from '../lib/search';
@@ -242,10 +243,24 @@ export default function SearchScreen() {
 
       {sections.length === 0 && !busy ? (
         <View style={styles.empty}>
-          <Text style={styles.emptyTitle}>{text.trim() ? '没找到' : '搜点什么'}</Text>
-          <Text style={styles.emptyHint}>
-            {text.trim() ? '换个词试试，或者按住右下角的麦克风说一句' : '可以打字，也可以按住右下角的麦克风说「下周的物理实验」'}
-          </Text>
+          {text.trim() ? (
+            <>
+              <Text style={styles.emptyTitle}>没找到</Text>
+              <Text style={styles.emptyHint}>换个词试试，或者按住右下角的麦克风说一句</Text>
+            </>
+          ) : (
+            <>
+              <SearchHint
+                onPick={(t) => {
+                  setText(t);
+                  setQuery(null);
+                  setAiIds(null);
+                  setAiAnswer('');
+                }}
+              />
+              <Text style={styles.emptyHint}>也可以打字，或者按住右下角的麦克风说话</Text>
+            </>
+          )}
         </View>
       ) : (
         <SectionList
@@ -372,7 +387,7 @@ const styles = StyleSheet.create({
   },
   busyText: { ...typography.caption, color: colors.onSurface2 },
 
-  empty: { paddingTop: 80, alignItems: 'center', gap: 6, paddingHorizontal: 32 },
+  empty: { paddingTop: 96, alignItems: 'center', gap: 14, paddingHorizontal: 32 },
   emptyTitle: { ...typography.cardTitle, color: colors.onSurface },
   emptyHint: { ...typography.caption, color: colors.onSurface2, textAlign: 'center', lineHeight: 18 },
 
