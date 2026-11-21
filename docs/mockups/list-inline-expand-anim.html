@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>列表 · 行内展开（自动循环）</title>
+<style>
+  :root{--ink:#16161d;--ink2:#6b6b7b;--line:#ecedf4;--primary:#4f46e5;--paper:#f7f7fc}
+  *{box-sizing:border-box}
+  body{margin:0;padding:18px;background:#ececf3;font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;color:var(--ink)}
+  h1{font-size:13.5px;margin:0 0 3px}
+  .sub{font-size:10px;color:var(--ink2);margin:0 0 14px}
+  .row{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start}
+  .panel{width:316px;background:#fff;border-radius:14px;padding:10px;box-shadow:0 4px 16px rgba(20,20,40,.06)}
+  .cap{font-size:11px;font-weight:650}
+  .cap span{font-weight:400;color:var(--ink2);font-size:9.5px}
+  .vp{position:relative;height:380px;margin-top:8px;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:#fff}
+  .note{font-size:9px;color:var(--ink2);line-height:1.5;margin-top:8px}
+  .day{padding:12px 12px 4px;display:flex;align-items:baseline;gap:7px}
+  .day b{font-size:18px;font-weight:700}
+  .day i{font-style:normal;font-size:10.5px;color:var(--ink2)}
+  .tag{font-size:8.5px;color:var(--primary);background:#eef0ff;padding:1px 5px;border-radius:5px}
+  .ev{padding:6px 12px;display:flex;gap:9px}
+  .t{width:38px;text-align:right;font-size:11.5px;font-variant-numeric:tabular-nums}
+  .t small{display:block;font-size:9px;color:var(--ink2)}
+  .body{flex:1;padding-bottom:6px;border-bottom:1px solid var(--line)}
+  .title{font-size:13.5px;display:flex;align-items:center;gap:6px}
+  .dot{width:6.5px;height:6.5px;border-radius:7px;border:1.6px solid;flex:none;transition:background .2s}
+  .meta{font-size:10.5px;color:var(--ink2);margin-top:1px;margin-left:12px}
+  .wrap{overflow:hidden;max-height:0}
+  .card{margin:0 12px 10px 47px;border-radius:10px;background:var(--paper);padding:0 11px;max-height:0;overflow:hidden;opacity:0}
+  .in{padding:9px 0;font-size:11px;color:var(--ink2);line-height:1.65}
+  .in b{display:block;color:var(--ink);font-size:12.5px;margin-bottom:2px}
+  .acts{display:flex;gap:7px;margin-top:7px}
+  .act{font-size:10.5px;padding:4px 11px;border-radius:7px;background:#fff;border:1px solid var(--line)}
+  .act.p{background:var(--primary);color:#fff;border-color:transparent}
+  .hint{position:absolute;left:0;right:0;bottom:0;height:36px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:8.5px;color:#b6b6c6}
+
+  /* —— 动画：全部用同一条缓动，模拟 320ms 的展开 —— */
+  @keyframes openY{
+    0%,16%{max-height:0}
+    40%,74%{max-height:180px}
+    94%,100%{max-height:0}
+  }
+  @keyframes cardY{
+    0%,16%{max-height:0;opacity:0}
+    40%,74%{max-height:168px;opacity:1}
+    94%,100%{max-height:0;opacity:0}
+  }
+  @keyframes dotY{
+    0%,16%{background:transparent}
+    40%,74%{background:currentColor}
+    94%,100%{background:transparent}
+  }
+  .loop .wrap{animation:openY 8s cubic-bezier(.32,.72,.24,1) infinite}
+  .loop .card{animation:cardY 8s cubic-bezier(.32,.72,.24,1) infinite}
+  .loop .dot{animation:dotY 8s infinite}
+
+  /* 换行展开：A 先开，收起的同时 B 开 */
+  @keyframes openA{0%,8%{max-height:0}24%,34%{max-height:180px}48%,100%{max-height:0}}
+  @keyframes cardA{0%,8%{max-height:0;opacity:0}24%,34%{max-height:168px;opacity:1}48%,100%{max-height:0;opacity:0}}
+  @keyframes dotA{0%,8%{background:transparent}24%,34%{background:currentColor}48%,100%{background:transparent}}
+  @keyframes openB{0%,44%{max-height:0}60%,88%{max-height:180px}100%{max-height:0}}
+  @keyframes cardB{0%,44%{max-height:0;opacity:0}60%,88%{max-height:168px;opacity:1}100%{max-height:0;opacity:0}}
+  @keyframes dotB{0%,44%{background:transparent}60%,88%{background:currentColor}100%{background:transparent}}
+  .swap .evA .wrap{animation:openA 10s cubic-bezier(.32,.72,.24,1) infinite}
+  .swap .evA .card{animation:cardA 10s cubic-bezier(.32,.72,.24,1) infinite}
+  .swap .evA .dot{animation:dotA 10s infinite}
+  .swap .evB .wrap{animation:openB 10s cubic-bezier(.32,.72,.24,1) infinite}
+  .swap .evB .card{animation:cardB 10s cubic-bezier(.32,.72,.24,1) infinite}
+  .swap .evB .dot{animation:dotB 10s infinite}
+</style></head><body>
+<h1>列表 · 行内展开（两个都在自动循环播放）</h1>
+<p class="sub">点一行 → 详情在这一行下面展开（缩进 + 圆角 + 浅灰底），再点收起；点另一行时旧的先收、新的再开。</p>
+<div class="row">
+
+  <section class="panel">
+    <div class="cap">A · 展开 / 收起 <span>／8s 循环</span></div>
+    <div class="vp">
+      <div class="day"><b>星期六</b><i>11/21</i><span class="tag">今天</span></div>
+
+      <div class="ev loop">
+        <div class="t">10:15<small>12:00</small></div>
+        <div class="body"><div class="title"><span class="dot" style="border-color:#b45309;color:#b45309"></span>理解当代中国（演讲）</div><div class="meta">南湖校区 博5-B106</div></div>
+      </div>
+      <div class="wrap loop"><div class="card loop"><div class="in">
+        <b>理解当代中国（演讲）</b>
+        10:15 – 12:00 · 南湖校区 博5-B106<br>来源：语音 · 11-20 21:03
+        <div class="acts"><div class="act p">编辑</div><div class="act">删除</div><div class="act">查看原话</div></div>
+      </div></div></div>
+
+      <div class="ev"><div class="t">14:00<small>15:45</small></div><div class="body"><div class="title"><span class="dot" style="border-color:#4c1d95;color:#4c1d95"></span>计算思维与人工智能基础</div><div class="meta">南湖校区 博1-C102</div></div></div>
+      <div class="ev"><div class="t">19:40<small>20:00</small></div><div class="body"><div class="title"><span class="dot" style="border-color:#0e7490;color:#0e7490"></span>出发去图书馆（顺路买饮品）</div></div></div>
+      <div class="ev"><div class="t">20:40<small>21:25</small></div><div class="body"><div class="title"><span class="dot" style="border-color:#1e3a8a;color:#1e3a8a"></span>英语训练</div></div></div>
+      <div class="hint">尺寸变化只影响下面内容的位置，不移动上面的行</div>
+    </div>
+    <div class="note">两种通道同时插值：外层 max-height 撑开行距，内层 opacity 淡入。曲线 bezier(.32,.72,.24,1)。</div>
+  </section>
+
+  <section class="panel">
+    <div class="cap">B · 换行展开 <span>／10s 循环</span></div>
+    <div class="vp">
+      <div class="day"><b>星期六</b><i>11/21</i><span class="tag">今天</span></div>
+
+      <div class="ev swap evA">
+        <div class="t">10:15<small>12:00</small></div>
+        <div class="body"><div class="title"><span class="dot" style="border-color:#b45309;color:#b45309"></span>理解当代中国（演讲）</div><div class="meta">南湖校区 博5-B106</div></div>
+      </div>
+      <div class="wrap swap evA"><div class="card swap evA"><div class="in">
+        <b>理解当代中国（演讲）</b>10:15 – 12:00 · 博5-B106
+        <div class="acts"><div class="act p">编辑</div><div class="act">删除</div></div>
+      </div></div></div>
+
+      <div class="ev swap evB">
+        <div class="t">14:00<small>15:45</small></div>
+        <div class="body"><div class="title"><span class="dot" style="border-color:#4c1d95;color:#4c1d95"></span>计算思维与人工智能基础</div><div class="meta">南湖校区 博1-C102</div></div>
+      </div>
+      <div class="wrap swap evB"><div class="card swap evB"><div class="in">
+        <b>计算思维与人工智能基础</b>14:00 – 15:45 · 博1-C102
+        <div class="acts"><div class="act p">编辑</div><div class="act">删除</div></div>
+      </div></div></div>
+
+      <div class="ev"><div class="t">19:40<small>20:00</small></div><div class="body"><div class="title"><span class="dot" style="border-color:#0e7490;color:#0e7490"></span>出发去图书馆</div></div></div>
+      <div class="hint">同一时刻最多一张展开</div>
+    </div>
+    <div class="note">交替时先收旧（120ms）再开新（320ms），避免两段高度同时变化导致列表跳动。</div>
+  </section>
+
+</div>
+</body></html>

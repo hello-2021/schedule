@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>底栏控件 · 5 个方向</title>
+<style>
+  :root {
+    --ink: #16161d;
+    --ink2: #6b6b7b;
+    --paper: #f6f6fb;
+    --primary: #4f46e5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 22px;
+    background: #e9e9f1;
+    font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
+    color: var(--ink);
+  }
+  h1 { font-size: 14px; margin: 0 0 3px; font-weight: 650; }
+  .sub { font-size: 10.5px; color: var(--ink2); margin: 0 0 18px; }
+  .row { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  .panel {
+    width: 372px;
+    background: #fff;
+    border-radius: 16px;
+    padding: 10px 10px 0;
+    box-shadow: 0 4px 16px rgba(20,20,40,.06);
+    overflow: hidden;
+  }
+  .cap { font-size: 11.5px; font-weight: 650; margin-bottom: 1px; }
+  .cap span { color: var(--ink2); font-weight: 400; font-size: 10px; }
+  .note { font-size: 9.5px; color: var(--ink2); line-height: 1.5; padding: 8px 2px 10px; }
+
+  /* 迷你周视图 */
+  .mini {
+    position: relative;
+    height: 150px;
+    margin-top: 8px;
+    border-radius: 10px;
+    background: var(--paper);
+    overflow: hidden;
+  }
+  .mini i {
+    position: absolute; left: 0; right: 0;
+    border-top: 1px solid #e6e6ef;
+  }
+  .mini em {
+    position: absolute; left: 4px; top: -5px;
+    font-size: 7px; color: #a8a8ba; font-style: normal;
+    background: var(--paper); padding: 0 2px;
+  }
+  .ev {
+    position: absolute; border: 1.25px solid; border-radius: 0;
+    font-size: 7.5px; font-weight: 600; line-height: 1.2;
+    padding: 1px 2px;
+  }
+  .ev span { background: var(--paper); padding: 0 1px; }
+
+  /* 底栏通用 */
+  .bar {
+    position: relative;
+    height: 54px;
+    margin: 0 -10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+  }
+  .spacer { flex: 1; }
+  .btn {
+    height: 32px;
+    padding: 0 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 600;
+    border: none;
+    cursor: default;
+    white-space: nowrap;
+  }
+  .icon {
+    width: 32px; height: 32px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 14px;
+  }
+  .fab {
+    width: 34px; height: 34px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 16px; font-weight: 400;
+  }
+
+  /* A 液态玻璃 */
+  .a .bar {
+    background: rgba(255,255,255,.62);
+    backdrop-filter: blur(18px) saturate(180%);
+    border-top: 1px solid rgba(255,255,255,.85);
+  }
+  .a .btn, .a .icon {
+    border-radius: 999px;
+    background: rgba(255,255,255,.55);
+    border: 1px solid rgba(255,255,255,.9);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.95), 0 1px 3px rgba(70,70,120,.12);
+    color: var(--ink);
+  }
+  .a .fab {
+    background: linear-gradient(180deg, #6a62f0, #4f46e5);
+    color: #fff;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 3px 8px rgba(79,70,229,.4);
+  }
+
+  /* B 实心胶囊 */
+  .b .bar { background: #fff; border-top: 1px solid #eeeef5; }
+  .b .btn, .b .icon {
+    border-radius: 999px;
+    background: #efeff5;
+    color: #3a3a48;
+  }
+  .b .btn.primary, .b .fab {
+    border-radius: 999px;
+    background: var(--primary);
+    color: #fff;
+    padding: 0 14px;
+  }
+  .b .fab { width: 34px; padding: 0; }
+  .b .btn.danger { background: #fde8e8; color: #c62828; }
+
+  /* C 细线极简 */
+  .c .bar { background: #fff; border-top: 1px solid #e8e8f0; }
+  .c .btn, .c .icon {
+    background: transparent;
+    color: #3a3a48;
+    font-weight: 500;
+  }
+  .c .btn.primary { color: var(--primary); font-weight: 650; }
+  .c .fab {
+    background: transparent;
+    color: var(--primary);
+    border: 1px solid var(--primary);
+  }
+  .c .btn.danger { color: #c62828; }
+
+  /* D 分格 */
+  .d .bar {
+    background: #fff;
+    border-top: 1px solid #eeeef5;
+    padding: 0;
+    gap: 0;
+  }
+  .d .cell {
+    flex: 1;
+    height: 54px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    font-size: 9px;
+    color: #5a5a68;
+    border-right: 1px solid #f0f0f6;
+  }
+  .d .cell:last-child { border-right: none; }
+  .d .cell b { font-size: 13px; font-weight: 500; }
+  .d .cell.on { color: var(--primary); background: #eef0ff; }
+  .d .cell.danger { color: #c62828; }
+
+  /* E 低饱和填色 */
+  .e .bar { background: #fbfbfe; border-top: 1px solid #ececf4; }
+  .e .btn, .e .icon {
+    border-radius: 10px;
+    background: #e8e6fd;
+    color: #3730a3;
+  }
+  .e .btn.primary, .e .fab {
+    border-radius: 10px;
+    background: #4f46e5;
+    color: #fff;
+  }
+  .e .fab { width: 34px; }
+  .e .btn.danger { background: #fee2e2; color: #b91c1c; }
+</style>
+</head>
+<body>
+
+<h1>底栏控件 · 5 个方向</h1>
+<p class="sub">同一组动作：设置 · 批量选择 · 删除 · 回到本周 · 完成 · 加号。上面是周视图里要能压得住的日程块。</p>
+
+<div class="row">
+  <section class="panel a">
+    <div class="cap">A · 液态玻璃 <span>／iOS 26 语言</span></div>
+    <div class="mini">
+      <i style="top:28px"></i><i style="top:56px"></i><i style="top:84px"></i><i style="top:112px"></i>
+      <em style="top:26px">08</em><em style="top:82px">10</em><em style="top:110px">12</em>
+      <div class="ev" style="top:30px;left:8px;width:96px;height:26px;border-color:#1e3a8a;color:#1e3a8a"><span>高等数学</span></div>
+      <div class="ev" style="top:60px;left:8px;width:96px;height:24px;border-color:#075985;color:#075985"><span>班级例会</span></div>
+    </div>
+    <div class="bar">
+      <div class="icon">⚙</div>
+      <div class="btn">批量选择</div>
+      <div class="btn">删除 2</div>
+      <div class="spacer"></div>
+      <div class="btn">回到本周</div>
+      <div class="btn">完成</div>
+      <div class="fab">＋</div>
+    </div>
+    <div class="note">半透明磨砂 + 镜面高光，浮在内容上也读得清。适合内容密集、底栏需要「半隐形」的场景；代价是背景要够干净，否则磨砂会糊。</div>
+  </section>
+
+  <section class="panel b">
+    <div class="cap">B · 实心胶囊 <span>／M3 filled</span></div>
+    <div class="mini">
+      <i style="top:28px"></i><i style="top:56px"></i><i style="top:84px"></i><i style="top:112px"></i>
+      <em style="top:26px">08</em><em style="top:82px">10</em><em style="top:110px">12</em>
+      <div class="ev" style="top:30px;left:8px;width:96px;height:26px;border-color:#1e3a8a;color:#1e3a8a"><span>高等数学</span></div>
+      <div class="ev" style="top:60px;left:8px;width:96px;height:24px;border-color:#075985;color:#075985"><span>班级例会</span></div>
+    </div>
+    <div class="bar">
+      <div class="icon">⚙</div>
+      <div class="btn">批量选择</div>
+      <div class="btn danger">删除 2</div>
+      <div class="spacer"></div>
+      <div class="btn">回到本周</div>
+      <div class="btn primary">完成</div>
+      <div class="fab">＋</div>
+    </div>
+    <div class="note">只有一个是主色实心（当前最重要的动作），其余是灰色实心。层级最清楚，扫一眼就知道该点哪；缺点是和「轻」沾不上边，颜色气氛偏工业。</div>
+  </section>
+
+  <section class="panel c">
+    <div class="cap">C · 细线极简 <span>／hairline</span></div>
+    <div class="mini">
+      <i style="top:28px"></i><i style="top:56px"></i><i style="top:84px"></i><i style="top:112px"></i>
+      <em style="top:26px">08</em><em style="top:82px">10</em><em style="top:110px">12</em>
+      <div class="ev" style="top:30px;left:8px;width:96px;height:26px;border-color:#1e3a8a;color:#1e3a8a"><span>高等数学</span></div>
+      <div class="ev" style="top:60px;left:8px;width:96px;height:24px;border-color:#075985;color:#075985"><span>班级例会</span></div>
+    </div>
+    <div class="bar">
+      <div class="icon">⚙</div>
+      <div class="btn">批量选择</div>
+      <div class="btn danger">删除 2</div>
+      <div class="spacer"></div>
+      <div class="btn">回到本周</div>
+      <div class="btn primary">完成</div>
+      <div class="fab">＋</div>
+    </div>
+    <div class="note">除了文字和一枚描边圆，什么都没有。最不喧哗，和周视图的细线风格同源；代价是可点区域感弱，老人机式的「这里能点吗」问题要靠在真机上加大 hitSlop 解决。</div>
+  </section>
+
+  <section class="panel d">
+    <div class="cap">D · 分格工具栏 <span>／cell</span></div>
+    <div class="mini">
+      <i style="top:28px"></i><i style="top:56px"></i><i style="top:84px"></i><i style="top:112px"></i>
+      <em style="top:26px">08</em><em style="top:82px">10</em><em style="top:110px">12</em>
+      <div class="ev" style="top:30px;left:8px;width:96px;height:26px;border-color:#1e3a8a;color:#1e3a8a"><span>高等数学</span></div>
+      <div class="ev" style="top:60px;left:8px;width:96px;height:24px;border-color:#075985;color:#075985"><span>班级例会</span></div>
+    </div>
+    <div class="bar">
+      <div class="cell"><b>⚙</b>设置</div>
+      <div class="cell on"><b>☑</b>选择</div>
+      <div class="cell danger"><b>🗑</b>删除</div>
+      <div class="cell"><b>↩</b>本周</div>
+      <div class="cell"><b>✓</b>完成</div>
+    </div>
+    <div class="note">把底栏当成模式切换条（像相机拍摄模式），每个动作一格、等宽、带图标+文字。命中率高、不会误触；代价是格数一多就挤，且「加号」这种主操作在格子里会显得不够突出。</div>
+  </section>
+
+  <section class="panel e">
+    <div class="cap">E · 低饱和填色 <span>／tonal</span></div>
+    <div class="mini">
+      <i style="top:28px"></i><i style="top:56px"></i><i style="top:84px"></i><i style="top:112px"></i>
+      <em style="top:26px">08</em><em style="top:82px">10</em><em style="top:110px">12</em>
+      <div class="ev" style="top:30px;left:8px;width:96px;height:26px;border-color:#1e3a8a;color:#1e3a8a"><span>高等数学</span></div>
+      <div class="ev" style="top:60px;left:8px;width:96px;height:24px;border-color:#075985;color:#075985"><span>班级例会</span></div>
+    </div>
+    <div class="bar">
+      <div class="icon">⚙</div>
+      <div class="btn">批量选择</div>
+      <div class="btn danger">删除 2</div>
+      <div class="spacer"></div>
+      <div class="btn">回到本周</div>
+      <div class="btn primary">完成</div>
+      <div class="fab">＋</div>
+    </div>
+    <div class="note">底色是主色的淡化版（10% 左右），字用深主色。既有颜色身份又不刺眼，和紫色主色最搭；方块圆角比方圆更「表格」，和直角日程块同构。</div>
+  </section>
+</div>
+
+</body>
+</html>
