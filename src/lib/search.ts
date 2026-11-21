@@ -1,7 +1,7 @@
 import dayjs from 'dayjs';
 
 import { AIError, createProvider } from './ai/provider';
-import { SEARCH_QUERY_SYSTEM } from './prompts';
+import { SEARCH_PICK_SYSTEM, SEARCH_QUERY_SYSTEM } from './prompts';
 import type { AIConfig, EventKind, ScheduleEvent } from '../types';
 
 /**
@@ -12,7 +12,17 @@ import type { AIConfig, EventKind, ScheduleEvent } from '../types';
  * 真正在本地数据上筛的是纯函数，可复现、可调试。
  */
 
+/**
+ * 搜索意图。
+ *
+ * find    找具体东西（有关键词）
+ * browse  看某段时间里有什么（关键词为空，只按范围/类型）
+ * summary 要一段总结（走模型挑选）
+ */
+export type SearchMode = 'find' | 'browse' | 'summary';
+
 export interface SearchQuery {
+  mode: SearchMode;
   keywords: string[];
   from?: string;
   to?: string;
@@ -81,7 +91,15 @@ export async function parseSearchQuery(
     ? (parsed.kinds.map(String).filter((k) => VALID_KINDS.includes(k as EventKind)) as EventKind[])
     : [];
 
-  return { keywords, from: dateOf(parsed.from), to: dateOf(parsed.to), kinds };
+  const rawMode = String(parsed.mode ?? '').trim();
+  const mode: SearchMode =
+    rawMode === 'browse' || rawMode === 'summary'
+      ? rawMode
+      : keywords.length > 0
+        ? 'find'
+        : 'browse';
+
+  return { mode, keywords, from: dateOf(parsed.from), to: dateOf(parsed.to), kinds };
 }
 
 /** 纯文本关键词匹配（不经过模型，输入时就实时用） */
@@ -112,7 +130,8 @@ export function runSearch(events: ScheduleEvent[], q: SearchQuery): ScheduleEven
     );
 
   const ranged = events.filter(inRange);
-  if (q.keywords.length === 0) return sorted(ranged);
+  // browse：用户就是想知道这段时间有什么，不要用关键词再筛一遍
+  if (q.mode === 'browse' || q.keywords.length === 0) return sorted(ranged);
 
   const matched = ranged.filter((e) => q.keywords.some((k) => matchKeyword(e, k)));
   /**
@@ -123,4 +142,49 @@ export function runSearch(events: ScheduleEvent[], q: SearchQuery): ScheduleEven
    */
   if (matched.length === 0 && (from || to)) return sorted(ranged);
   return sorted(matched);
+}
+
+/** 候选压缩成一行一条，给模型挑选用；条数有上限，避免 token 失控 */
+export function buildCandidates(list: ScheduleEvent[], max = 40): string[] {
+  return list.slice(0, max).map((e) => `${e.id}|${e.date}|${e.startTime ?? '--:--'}|${e.kind}|${e.title}`);
+}
+
+/**
+ * 第二步：让模型从候选里挑 id。
+ *
+ * 触发条件只有两个：用户要「总结」，或本地筛选结果为空但有时间范围。
+ * 模型只回 id，数据仍是本地的，所以不会出现编造的日程。
+ */
+export async function pickByModel(
+  question: string,
+  candidates: ScheduleEvent[],
+  cfg: AIConfig,
+): Promise<{ ids: string[]; answer: string }> {
+  if (candidates.length === 0) return { ids: [], answer: '' };
+  const provider = createProvider(cfg);
+  if (!provider) return { ids: candidates.map((e) => e.id), answer: '' };
+
+  const raw = await provider.chat(
+    [
+      { role: 'system', content: SEARCH_PICK_SYSTEM },
+      {
+        role: 'user',
+        content: `问题：${question}\n\n候选：\n${buildCandidates(candidates).join('\n')}`,
+      },
+    ],
+    { json: true, temperature: 0 },
+  );
+
+  let parsed: Record<string, unknown> = {};
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { ids: candidates.map((e) => e.id), answer: '' };
+  }
+
+  const ids = Array.isArray(parsed.ids)
+    ? parsed.ids.map(String).filter((id) => candidates.some((e) => e.id === id))
+    : [];
+  const answer = typeof parsed.answer === 'string' ? parsed.answer.trim() : '';
+  return { ids: ids.length > 0 ? ids : candidates.map((e) => e.id), answer };
 }

@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
 import { useRouter } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -17,7 +17,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import EventDetail from '../components/EventDetail';
 import { AIError, createProvider } from '../lib/ai/provider';
 import { useSafeBack } from '../lib/navigation';
-import { matchKeyword, parseSearchQuery, runSearch } from '../lib/search';
+import { matchKeyword, parseSearchQuery, pickByModel, runSearch, type SearchQuery } from '../lib/search';
 import { useVoice } from '../lib/voice';
 import { deriveCapability, useAppStore } from '../store/events';
 import { colors, radius, spacing, typography } from '../theme/tokens';
@@ -43,7 +43,10 @@ export default function SearchScreen() {
   const cap = useMemo(() => deriveCapability(aiConfig), [aiConfig]);
 
   const [text, setText] = useState('');
-  const [query, setQuery] = useState<{ keywords: string[]; from?: string; to?: string; kinds: string[] } | null>(null);
+  const [query, setQuery] = useState<SearchQuery | null>(null);
+  /** 第二步（模型挑选）产出的 id 与一句总结；为空表示没走这一步 */
+  const [aiIds, setAiIds] = useState<string[] | null>(null);
+  const [aiAnswer, setAiAnswer] = useState('');
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -53,21 +56,66 @@ export default function SearchScreen() {
   const pulse = useRef(new Animated.Value(0)).current;
 
   /** 打字时先用关键词即时过滤；语音解析出的条件叠加在上面 */
-  const results = useMemo(() => {
+  /** 本地筛选结果（第一步） */
+  const localResults = useMemo(() => {
     const typed = text.trim();
     if (query) {
-      const byQuery = runSearch(events, {
-        keywords: query.keywords,
-        from: query.from,
-        to: query.to,
-        kinds: query.kinds as never,
-      });
+      const byQuery = runSearch(events, query);
       if (!typed) return byQuery;
       return byQuery.filter((e) => matchKeyword(e, typed));
     }
     if (!typed) return [];
-    return runSearch(events, { keywords: [typed], kinds: [] });
+    return runSearch(events, { mode: 'find', keywords: [typed], kinds: [] });
   }, [events, text, query]);
+
+  /** 第二步产出的结果优先；否则用本地结果 */
+  const results = useMemo(() => {
+    if (!aiIds) return localResults;
+    const set = new Set(aiIds);
+    return localResults.filter((e) => set.has(e.id));
+  }, [localResults, aiIds]);
+
+  /**
+   * 第二步（可选）：模型从候选里挑。
+   *
+   * 只在两种情况下跑：
+   * 1. 用户要「总结」（summary）；
+   * 2. 本地关键词零命中、但有时间范围 —— 说明这句话表达的是"看安排"，不是"找东西"。
+   * 候选只取当前时间窗口内的（本地结果），所以 token 随窗口大小、不随库大小。
+   */
+  useEffect(() => {
+    if (!query) return;
+    if (!cap.key) return;
+    const needsPick =
+      query.mode === 'summary' || (localResults.length === 0 && !!(query.from || query.to));
+    if (!needsPick) return;
+
+    let alive = true;
+    setBusy(true);
+    void (async () => {
+      try {
+        const windowList = runSearch(events, {
+          mode: 'browse',
+          keywords: [],
+          from: query.from,
+          to: query.to,
+          kinds: query.kinds,
+        });
+        const { ids, answer } = await pickByModel(text.trim() || '这段时间里有什么安排', windowList, aiConfig);
+        if (!alive) return;
+        setAiIds(ids);
+        setAiAnswer(answer);
+      } catch {
+        if (alive) setAiIds(null);
+      } finally {
+        if (alive) setBusy(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, localResults.length, cap.key]);
 
   const sections = useMemo(() => {
     const byDate = new Map<string, ScheduleEvent[]>();
@@ -105,6 +153,8 @@ export default function SearchScreen() {
       setText(said);
       const q = await parseSearchQuery(said, aiConfig);
       setQuery(q);
+      setAiIds(null);
+      setAiAnswer('');
     } catch (e) {
       setErr((e as Error)?.message ?? String(e));
     } finally {
@@ -155,6 +205,8 @@ export default function SearchScreen() {
             onChangeText={(t) => {
               setText(t);
               setQuery(null);
+              setAiIds(null);
+              setAiAnswer('');
             }}
             placeholder="搜标题、地点、课程…"
             placeholderTextColor="#BEBECB"
@@ -178,6 +230,7 @@ export default function SearchScreen() {
         </View>
       ) : null}
 
+      {aiAnswer ? <Text style={styles.aiAnswer}>{aiAnswer}</Text> : null}
       {err ? <Text style={styles.err}>{err}</Text> : null}
 
       {busy ? (
@@ -301,6 +354,14 @@ const styles = StyleSheet.create({
   },
   clearChip: { ...typography.caption, fontSize: 11, color: colors.onSurface2, paddingVertical: 3 },
 
+  aiAnswer: {
+    ...typography.body,
+    fontSize: 13,
+    color: colors.onSurface,
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.sm,
+    lineHeight: 19,
+  },
   err: { ...typography.caption, color: colors.danger, paddingHorizontal: spacing.md },
   busyRow: {
     flexDirection: 'row',
