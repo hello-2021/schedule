@@ -145,6 +145,16 @@ export default function AddCard({
   useEffect(() => {
     if (visible) {
       setMounted(true);
+      /**
+       * 每次打开都回到"现在"：
+       * 开始时间取当前整分（不取整点，免得把 21:40 填成 22:00），结束默认 +1 小时；
+       * 日期也回到今天，避免上一次填的日期残留到下一次。
+       */
+      const now = dayjs();
+      const startAt = now.minute() >= 55 ? now.add(5, 'minute').startOf('minute') : now.startOf('minute');
+      setDate(now.format('YYYY-MM-DD'));
+      setStart(startAt.format('HH:mm'));
+      setEnd(startAt.add(1, 'hour').format('HH:mm'));
       Animated.timing(slide, {
         toValue: 1,
         duration: motion.durEnter,

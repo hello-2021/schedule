@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>列表视图 · 行内展开</title>
+<style>
+  :root{--ink:#16161d;--ink2:#6b6b7b;--line:#ecedf4;--primary:#4f46e5;--paper:#f7f7fc}
+  *{box-sizing:border-box}
+  body{margin:0;padding:20px;background:#ececf3;font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;color:var(--ink)}
+  h1{font-size:14px;margin:0 0 3px}
+  .sub{font-size:10.5px;color:var(--ink2);margin:0 0 16px}
+  .row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+  .panel{width:330px;background:#fff;border-radius:14px;padding:10px;box-shadow:0 4px 16px rgba(20,20,40,.06)}
+  .cap{font-size:11.5px;font-weight:650;margin-bottom:2px}
+  .cap span{font-weight:400;color:var(--ink2);font-size:10px}
+  .note{font-size:9.5px;color:var(--ink2);line-height:1.55;margin-top:8px}
+  .vp{position:relative;height:400px;margin-top:8px;border-radius:10px;background:#fff;overflow:hidden;border:1px solid var(--line)}
+  .day{padding:14px 14px 6px;display:flex;align-items:baseline;gap:8px}
+  .day b{font-size:19px;font-weight:700}
+  .day i{font-style:normal;font-size:11px;color:var(--ink2)}
+  .tag{font-size:9px;color:var(--primary);background:#eef0ff;padding:1px 6px;border-radius:6px}
+  .ev{padding:7px 14px;display:flex;gap:10px}
+  .t{width:40px;text-align:right;font-size:12px;font-variant-numeric:tabular-nums}
+  .t small{display:block;font-size:9.5px;color:var(--ink2)}
+  .body{flex:1;padding-bottom:7px;border-bottom:1px solid var(--line)}
+  .title{font-size:14px;display:flex;align-items:center;gap:7px}
+  .dot{width:7px;height:7px;border-radius:7px;border:1.6px solid;flex:none}
+  .meta{font-size:11px;color:var(--ink2);margin-top:1px;margin-left:14px}
+
+  /* 展开态 */
+  .exp{border-bottom:1px solid var(--line);padding-bottom:0}
+  .expanded .body{border-bottom:none}
+  .expandWrap{overflow:hidden;max-height:0;transition:max-height .32s cubic-bezier(.32,.72,.24,1)}
+  .card{
+    margin:0 14px 10px 50px;border-radius:10px;background:var(--paper);
+    padding:0 12px;max-height:0;overflow:hidden;opacity:0;
+    transition:max-height .32s cubic-bezier(.32,.72,.24,1),opacity .2s ease,padding .32s;
+  }
+  .cardIn{padding:10px 0;font-size:11.5px;color:var(--ink2);line-height:1.7}
+  .cardIn b{display:block;color:var(--ink);font-size:13px;margin-bottom:2px}
+  .acts{display:flex;gap:8px;margin-top:8px}
+  .act{font-size:11px;padding:5px 12px;border-radius:8px;background:#fff;border:1px solid var(--line)}
+  .act.p{background:var(--primary);color:#fff;border-color:transparent}
+
+  /* 演示 1：展开 */
+  .p1 .ev.open .expandWrap{max-height:160px}
+  .p1 .ev.open .card{max-height:150px;opacity:1}
+  .p1 .ev.open .dot{background:currentColor}
+  /* 演示 2：另一个展开，第一个收起 */
+  .p2 .ev.a .expandWrap{max-height:0}
+  .p2 .ev.b .expandWrap{max-height:160px}
+  .p2 .ev.b .card{max-height:150px;opacity:1}
+  .p2 .ev.b .dot{background:currentColor}
+
+  .hintbar{position:absolute;left:0;right:0;bottom:0;height:44px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:9px;color:#b6b6c6}
+</style></head><body>
+<h1>列表视图 · 行内展开（不做弹层）</h1>
+<p class="sub">点一行，详情就在这一行下面展开，缩进、圆角、浅灰底；再点收起，或点另一行时旧的自动收起。</p>
+
+<div class="row">
+  <section class="panel">
+    <div class="cap">A · 收起 <span>／默认</span></div>
+    <div class="vp">
+      <div class="day"><b>星期六</b><i>11/21</i><span class="tag">今天</span></div>
+      <div class="ev"><div class="t">10:15<small>12:00</small></div><div class="body"><div class="title"><span class="dot" style="border-color:#b45309;color:#b45309"></span>理解当代中国（演讲）</div><div class="meta">南湖校区 博5-B106</div></div></div>
+      <div class="ev"><div class="t">14:00<small>15:45</small></div><div class="body"><div class="title"><span class="dot" style="border-color:#4c1d95;color:#4c1d95"></span>计算思维与人工智能基础</div><div class="meta">南湖校区 博1-C102</div></div></div>
+      <div class="ev"><div class="t">19:40<small>20:00</small></div><div class="body"><div class="title"><span class="dot" style="border-color:#0e7490;color:#0e7490"></span>出发去图书馆</div></div></div>
+      <div class="hintbar">点任意一行 → 就地展开</div>
+    </div>
+    <div class="note">和现在线上一致：右侧没有多余箭头，靠"点一下试试"发现；展开后圆点填实表示选中。</div>
+  </section>
+
+  <section class="panel p1">
+    <div class="cap">B · 展开 <span>／缩进卡片</span></div>
+    <div class="vp">
+      <div class="day"><b>星期六</b><i>11/21</i><span class="tag">今天</span></div>
+      <div class="ev open"><div class="t">10:15<small>12:00</small></div><div class="body"><div class="title"><span class="dot" style="border-color:#b45309;color:#b45309"></span>理解当代中国（演讲）</div><div class="meta">南湖校区 博5-B106</div></div></div>
+      <div class="expandWrap"><div class="card"><div class="cardIn">
+        <b>理解当代中国（演讲）</b>
+        10:15 – 12:00 · 南湖校区 博5-B106<br>
+        来源：语音 · 11-20 21:03
+        <div class="acts"><div class="act p">编辑</div><div class="act">删除</div><div class="act">查看原话</div></div>
+      </div></div></div>
+      <div class="ev"><div class="t">14:00<small>15:45</small></div><div class="body"><div class="title"><span class="dot" style="border-color:#4c1d95;color:#4c1d95"></span>计算思维与人工智能基础</div><div class="meta">南湖校区 博1-C102</div></div></div>
+      <div class="ev"><div class="t">19:40<small>20:00</small></div><div class="body"><div class="title"><span class="dot" style="border-color:#0e7490;color:#0e7490"></span>出发去图书馆</div></div></div>
+    </div>
+    <div class="note">卡片左边缘对齐标题开始的位置（缩进），右边留 14；max-height + opacity 双通道过渡，320ms 同一条缓动曲线。</div>
+  </section>
+
+  <section class="panel p2">
+    <div class="cap">C · 换行展开 <span>／同时只开一个</span></div>
+    <div class="vp">
+      <div class="day"><b>星期六</b><i>11/21</i><span class="tag">今天</span></div>
+      <div class="ev a"><div class="t">10:15<small>12:00</small></div><div class="body"><div class="title"><span class="dot" style="border-color:#b45309;color:#b45309"></span>理解当代中国（演讲）</div><div class="meta">南湖校区 博5-B106</div></div></div>
+      <div class="ev b open"><div class="t">14:00<small>15:45</small></div><div class="body"><div class="title"><span class="dot" style="border-color:#4c1d95;color:#4c1d95"></span>计算思维与人工智能基础</div><div class="meta">南湖校区 博1-C102</div></div></div>
+      <div class="expandWrap"><div class="card"><div class="cardIn">
+        <b>计算思维与人工智能基础</b>
+        14:00 – 15:45 · 南湖校区 博1-C102<br>
+        来源：截图识别 · 11-20 09:12
+        <div class="acts"><div class="act p">编辑</div><div class="act">删除</div><div class="act">查看原话</div></div>
+      </div></div></div>
+      <div class="ev"><div class="t">19:40<small>20:00</small></div><div class="body"><div class="title"><span class="dot" style="border-color:#0e7490;color:#0e7490"></span>出发去图书馆</div></div></div>
+      <div class="hintbar">点第二行时，第一行自动收起</div>
+    </div>
+    <div class="note">展开状态是"当前选中项"的唯一来源：换行时旧卡片先收（120ms），新卡片再展开（320ms），避免两张同时撑开导致页面跳动。</div>
+  </section>
+</div>
+</body></html>

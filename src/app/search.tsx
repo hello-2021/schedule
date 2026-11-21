@@ -159,7 +159,7 @@ export default function SearchScreen() {
             placeholder="搜标题、地点、课程…"
             placeholderTextColor="#BEBECB"
             returnKeyType="search"
-            autoFocus
+            // 不自动唤起键盘：键盘会盖住右下角的麦克风，先说一句比先打字更常用
           />
         </View>
       </View>
