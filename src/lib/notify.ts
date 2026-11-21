@@ -61,8 +61,10 @@ export async function syncReminders(
   await Notifications.cancelAllScheduledNotificationsAsync();
   if (!enabled) return 0;
 
-  const ok = await ensurePermission();
-  if (!ok) return 0;
+  // 只检查、不再主动申请：申请会弹系统弹窗，如果每次数据变动都调一次，
+  // 用户会看到弹窗反复出现（看起来像"屏幕在闪"）。权限由设置页的开关去要。
+  const perm = await Notifications.getPermissionsAsync();
+  if (!perm.granted) return 0;
   await ensureChannel();
 
   const now = dayjs();

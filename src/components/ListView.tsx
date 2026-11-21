@@ -1,6 +1,15 @@
 import dayjs from 'dayjs';
-import { memo, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { memo, useEffect, useRef, useState } from 'react';
+import {
+  Animated,
+  Easing,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colorOf } from './WeekGrid';
@@ -36,7 +45,14 @@ function byStart(a: ScheduleEvent, b: ScheduleEvent) {
   return (a.startTime ?? '99:99').localeCompare(b.startTime ?? '99:99');
 }
 
-/** 展开的详情卡片：高度自己量，展开时从 0 补到量到的高度 */
+/**
+ * 展开的详情卡片。
+ *
+ * 这里**只做透明度**，不做高度补间：
+ * 之前用「量出的内容高度」驱动父容器 height，父容器一变高会让子视图重新布局，
+ * onLayout 又报一个新高度，来回震荡 —— 真机上表现为整屏不停地闪。
+ * 现在展开/收起直接挂载卸载，高度变化交给列表自身，稳定优先。
+ */
 function DetailCard({
   event,
   open,
@@ -48,78 +64,60 @@ function DetailCard({
   onEdit: () => void;
   onDelete: () => void;
 }) {
-  const [contentH, setContentH] = useState(0);
   const anim = useRef(new Animated.Value(0)).current;
 
-  // 目标高度：内容量到多少就开到多少；第一次还没量到就保持 0
-  const target = open ? contentH : 0;
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: open ? 1 : 0,
+      duration: open ? 200 : 120,
+      easing: Easing.bezier(0.32, 0.72, 0.24, 1),
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  }, [open, anim]);
+
+  if (!open) return null;
 
   return (
     <Animated.View
-      style={{ height: contentH === 0 ? undefined : anim, overflow: 'hidden' }}
-      pointerEvents={open ? 'auto' : 'none'}
+      style={{
+        opacity: anim,
+        transform: [
+          { translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [-4, 0] }) },
+        ],
+      }}
     >
-      <View
-        onLayout={(e) => {
-          const h = e.nativeEvent.layout.height;
-          if (h === contentH) return;
-          setContentH(h);
-          if (open) {
-            Animated.timing(anim, {
-              toValue: h,
-              duration: 300,
-              easing: Easing.bezier(0.32, 0.72, 0.24, 1),
-              useNativeDriver: false,
-            }).start();
-          } else {
-            anim.setValue(0);
-          }
-        }}
-      >
-        <Animated.View
-          style={[
-            styles.detail,
-            {
-              opacity: anim.interpolate({
-                inputRange: [0, Math.max(1, contentH)],
-                outputRange: [0, 1],
-                extrapolate: 'clamp',
-              }),
-            },
-          ]}
-        >
-          <Text style={styles.detailTitle}>{event.title}</Text>
-          <Text style={styles.detailMeta}>
-            {event.startTime ?? '--:--'}
-            {event.endTime ? ` – ${event.endTime}` : ''}
-            {event.location ? ` · ${event.location}` : ''}
+      <View style={styles.detail}>
+        <Text style={styles.detailTitle}>{event.title}</Text>
+        <Text style={styles.detailMeta}>
+          {event.startTime ?? '--:--'}
+          {event.endTime ? ` – ${event.endTime}` : ''}
+          {event.location ? ` · ${event.location}` : ''}
+        </Text>
+        {event.sourceText ? (
+          <Text style={styles.detailSource} numberOfLines={3}>
+            原话：{event.sourceText}
           </Text>
-          {event.sourceText ? (
-            <Text style={styles.detailSource} numberOfLines={3}>
-              原话：{event.sourceText}
-            </Text>
-          ) : null}
-          <View style={styles.acts}>
-            <Pressable
-              onPress={onEdit}
-              style={({ pressed }) => [styles.act, styles.actPrimary, pressed && { opacity: 0.85 }]}
-            >
-              <Text style={[styles.actText, styles.actTextPrimary]}>编辑</Text>
-            </Pressable>
-            <Pressable
-              onPress={onDelete}
-              style={({ pressed }) => [styles.act, pressed && { opacity: 0.7 }]}
-            >
-              <Text style={[styles.actText, styles.actTextDanger]}>删除</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => {}}
-              style={({ pressed }) => [styles.act, pressed && { opacity: 0.7 }]}
-            >
-              <Text style={styles.actText}>查看原话</Text>
-            </Pressable>
-          </View>
-        </Animated.View>
+        ) : null}
+        <View style={styles.acts}>
+          <Pressable
+            onPress={onEdit}
+            style={({ pressed }) => [styles.act, styles.actPrimary, pressed && { opacity: 0.85 }]}
+          >
+            <Text style={[styles.actText, styles.actTextPrimary]}>编辑</Text>
+          </Pressable>
+          <Pressable
+            onPress={onDelete}
+            style={({ pressed }) => [styles.act, pressed && { opacity: 0.7 }]}
+          >
+            <Text style={[styles.actText, styles.actTextDanger]}>删除</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {}}
+            style={({ pressed }) => [styles.act, pressed && { opacity: 0.7 }]}
+          >
+            <Text style={styles.actText}>查看原话</Text>
+          </Pressable>
+        </View>
       </View>
     </Animated.View>
   );
