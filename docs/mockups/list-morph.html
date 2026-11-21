@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>列表视图 A · 无缝过渡</title>
+<style>
+  :root{--ink:#16161d;--ink2:#6b6b7b;--line:#e8e8f0;--primary:#4f46e5;--paper:#f6f6fb}
+  *{box-sizing:border-box}
+  body{margin:0;padding:20px;background:#ececf3;font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;color:var(--ink)}
+  h1{font-size:14px;margin:0 0 3px}
+  .sub{font-size:10.5px;color:var(--ink2);margin:0 0 16px}
+  .row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+  .panel{width:330px;background:#fff;border-radius:14px;padding:10px;box-shadow:0 4px 16px rgba(20,20,40,.06)}
+  .cap{font-size:11.5px;font-weight:650;margin-bottom:2px}
+  .cap span{font-weight:400;color:var(--ink2);font-size:10px}
+  .note{font-size:9.5px;color:var(--ink2);line-height:1.55;margin-top:8px}
+  .vp{position:relative;height:470px;margin-top:8px;border-radius:10px;background:#fff;overflow:hidden;border:1px solid var(--line)}
+  .gridline{position:absolute;left:0;right:0;border-top:1px solid #f0f0f6}
+  .hour{position:absolute;left:4px;font-size:8px;color:#b6b6c6}
+  .head{position:absolute;top:0;left:0;right:0;height:34px;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--ink2);background:#fff;border-bottom:1px solid var(--line);z-index:5}
+  .daytk{position:absolute;top:0;left:0;right:0;height:34px;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--ink2);opacity:0;z-index:4;background:#fff;border-bottom:1px solid var(--line)}
+  .col{position:absolute;top:40px;bottom:56px;left:26px;right:8px}
+  .ev{position:absolute;border:1.3px solid;border-radius:0;font-size:9.5px;font-weight:600;line-height:1.2;padding:2px 3px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:#fff}
+  .ev .tm{font-size:7.5px;font-weight:400;color:var(--ink2);display:none}
+  .ev .en{font-size:7px;font-weight:400;color:#9a9aac;display:none}
+
+  /* 关键帧：周 → 列表 → 周，循环 12s */
+  .e1{animation:m1 12s cubic-bezier(.32,.72,.24,1) infinite}
+  .e2{animation:m2 12s cubic-bezier(.32,.72,.24,1) infinite}
+  .e3{animation:m3 12s cubic-bezier(.32,.72,.24,1) infinite}
+  .e4{animation:m4 12s cubic-bezier(.32,.72,.24,1) infinite}
+
+  @keyframes m1{
+    0%,18%{top:14px;left:0;right:0;height:52px;border-radius:0}
+    34%,58%{top:96px;left:0;right:0;height:46px;border-radius:10px;background:#F1F2FA}
+    58%,62%{top:96px;left:0;right:0;height:46px;border-radius:10px;background:#F1F2FA}
+    78%,100%{top:14px;left:0;right:0;height:52px;border-radius:0;background:#fff}
+  }
+  @keyframes m2{
+    0%,18%{top:70px;left:0;right:0;height:56px;border-radius:0}
+    34%,58%{top:158px;left:0;right:0;height:46px;border-radius:10px;background:#F1F2FA}
+    58%,62%{top:158px;left:0;right:0;height:46px;border-radius:10px;background:#F1F2FA}
+    78%,100%{top:70px;left:0;right:0;height:56px;border-radius:0;background:#fff}
+  }
+  @keyframes m3{
+    0%,18%{top:132px;left:0;right:0;height:46px;border-radius:0}
+    34%,58%{top:220px;left:0;right:0;height:46px;border-radius:10px;background:#F1F2FA}
+    58%,62%{top:220px;left:0;right:0;height:46px;border-radius:10px;background:#F1F2FA}
+    78%,100%{top:132px;left:0;right:0;height:46px;border-radius:0;background:#fff}
+  }
+  @keyframes m4{
+    0%,18%{top:186px;left:0;right:0;height:44px;border-radius:0}
+    34%,58%{top:282px;left:0;right:0;height:46px;border-radius:10px;background:#F1F2FA}
+    58%,62%{top:282px;left:0;right:0;height:46px;border-radius:10px;background:#F1F2FA}
+    78%,100%{top:186px;left:0;right:0;height:44px;border-radius:0;background:#fff}
+  }
+
+  /* 时间列：列表态出现 */
+  .times{position:absolute;top:96px;left:0;width:44px;opacity:0;animation:tcol 12s infinite}
+  @keyframes tcol{0%,18%{opacity:0}34%,62%{opacity:1}78%,100%{opacity:0}}
+  .times div{position:absolute;font-size:9px;color:var(--ink2);font-variant-numeric:tabular-nums;text-align:right;width:40px}
+
+  /* 日期大标题 */
+  .daybig{position:absolute;top:40px;left:12px;opacity:0;animation:dbig 12s infinite;z-index:3}
+  @keyframes dbig{0%,18%{opacity:0}34%,62%{opacity:1}78%,100%{opacity:0}}
+  .daybig b{font-size:20px;display:block;line-height:1.1}
+  .daybig i{font-style:normal;font-size:10px;color:var(--ink2)}
+
+  /* 周表标题（星期x 小字，仅周视图） */
+  .weekhead{animation:whead 12s infinite}
+  @keyframes whead{0%,18%{opacity:1}30%,66%{opacity:0}80%,100%{opacity:1}}
+
+  .bar{position:absolute;left:0;right:0;bottom:0;height:52px;display:flex;border-top:1px solid var(--line);background:#fff;z-index:6}
+  .cell{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:8.5px;color:var(--ink2)}
+  .cell b{font-size:12px;font-weight:500}
+  .cell.on{color:var(--primary);background:#eef0ff}
+  .tog{animation:tog 12s infinite}
+  @keyframes tog{0%,18%{color:var(--ink2);background:transparent}34%,100%{color:var(--primary);background:#eef0ff}}
+  .tog2{animation:tog2 12s infinite}
+  @keyframes tog2{0%,18%{color:var(--primary);background:#eef0ff}34%,100%{color:var(--ink2);background:transparent}}
+</style></head><body>
+<h1>列表视图 A · 周↔列表的无缝过渡（12 秒自动循环）</h1>
+<p class="sub">左：完整循环（周视图 → 方框变形为列表行 → 列表 → 变回）。右：过渡里每个方框的目标矩形是怎么算的。</p>
+
+<div class="row">
+  <section class="panel">
+    <div class="cap">完整循环 <span>／周 ⇄ 列表</span></div>
+    <div class="vp">
+      <div class="weekhead"><div class="head">第 46 周（本周）</div></div>
+      <div class="daybig"><b>星期五</b><i>11/21</i></div>
+
+      <div class="gridline" style="top:40px"></div>
+      <div class="gridline" style="top:96px"></div>
+      <div class="gridline" style="top:152px"></div>
+      <div class="gridline" style="top:208px"></div>
+      <div class="gridline" style="top:264px"></div>
+      <div class="gridline" style="top:320px"></div>
+      <div class="gridline" style="top:376px"></div>
+      <div class="hour" style="top:92px">08</div>
+      <div class="hour" style="top:148px">10</div>
+      <div class="hour" style="top:204px">12</div>
+      <div class="hour" style="top:260px">14</div>
+      <div class="hour" style="top:316px">16</div>
+      <div class="hour" style="top:372px">18</div>
+
+      <div class="times">
+        <div style="top:0">08:00</div><div style="top:62px">10:15</div><div style="top:124px">14:00</div><div style="top:186px">19:00</div>
+      </div>
+
+      <div class="col">
+        <div class="ev e1" style="border-color:#1e3a8a;color:#1e3a8a">高等数学<div class="tm">08:00 · 博5-B106</div><div class="en">09:45</div></div>
+        <div class="ev e2" style="border-color:#78350f;color:#78350f">大学物理<div class="tm">10:15 · 博2-C101</div><div class="en">12:00</div></div>
+        <div class="ev e3" style="border-color:#7f1d1d;color:#7f1d1d">实验课<div class="tm">14:00 · 实验楼 A3</div><div class="en">14:50</div></div>
+        <div class="ev e4" style="border-color:#065f46;color:#065f46">自习<div class="tm">19:00 · 图书馆</div><div class="en">21:00</div></div>
+      </div>
+
+      <div class="bar">
+        <div class="cell tog2"><b>▤</b>周</div>
+        <div class="cell tog"><b>☰</b>列表</div>
+        <div class="cell"><b>◉</b>搜索</div>
+        <div class="cell"><b>＋</b></div>
+      </div>
+    </div>
+    <div class="note">方框在过渡里同时改变：位置、宽度（铺满）、圆角（0→10）、底色（白→浅灰），并淡入时间列与日期大标题。</div>
+  </section>
+
+  <section class="panel">
+    <div class="cap">过渡的几何 <span>／每个方框的目标矩形</span></div>
+    <div class="vp" style="background:linear-gradient(180deg,#fff,#fbfbfe)">
+      <div style="position:absolute;left:14px;top:14px;font-size:10px;color:var(--ink2)">t = 0 → 320ms</div>
+
+      <div style="position:absolute;left:14px;top:44px;width:110px;height:44px;border:1.3px solid #1e3a8a;border-radius:0"></div>
+      <div style="position:absolute;left:14px;top:44px;font-size:8px;color:#1e3a8a;padding:2px">源：周视图块</div>
+      <div style="position:absolute;right:14px;top:44px;width:150px;height:40px;border:1.3px dashed #9a9aac;border-radius:10px"></div>
+      <div style="position:absolute;right:14px;top:44px;font-size:8px;color:#9a9aac;padding:2px 6px">目标：列表行</div>
+      <div style="position:absolute;left:130px;top:60px;width:60px;border-top:1px dashed #c9c9d6"></div>
+      <div style="position:absolute;left:150px;top:50px;font-size:9px;color:var(--ink2)">→</div>
+
+      <div style="position:absolute;left:14px;top:120px;right:14px;height:1px;background:var(--line)"></div>
+
+      <div style="position:absolute;left:14px;top:140px;font-size:10px;font-weight:650">三个必须一起插值的量</div>
+      <div style="position:absolute;left:14px;top:164px;font-size:9.5px;color:var(--ink2);line-height:1.9">
+        top / height  → 决定"落到列表的哪一行"<br>
+        left / right  → 决定"从窄栏铺满整行"<br>
+        radius / 底色 → 决定"从表格方框变成卡片"
+      </div>
+
+      <div style="position:absolute;left:14px;top:250px;right:14px;height:1px;background:var(--line)"></div>
+      <div style="position:absolute;left:14px;top:266px;font-size:10px;font-weight:650">实现要点（React Native）</div>
+      <div style="position:absolute;left:14px;top:290px;font-size:9.5px;color:var(--ink2);line-height:1.85">
+        1. 周视图每个块 onLayout 存 rect（内容不变，不用重算）<br>
+        2. 切到列表时：先按列表算出每行目标 rect<br>
+        3. 用 Reanimated 对同一批"飞行卡片"插值，底下的两个视图交叉淡入<br>
+        4. 320ms 后卸载飞行层，列表接管手势
+      </div>
+      <div style="position:absolute;left:14px;bottom:16px;right:14px;font-size:9.5px;color:#b45309;line-height:1.6">
+        风险：一周 20+ 条日程时同屏飞 20 张卡片，低端机会掉帧。<br>
+        兜底：超过 12 条就退化为「整屏淡入 + 轻微上移」。
+      </div>
+    </div>
+    <div class="note">不改变数据层：两个视图渲染同一份 events，飞行层只是过渡期的视觉副本。</div>
+  </section>
+</div>
+</body></html>

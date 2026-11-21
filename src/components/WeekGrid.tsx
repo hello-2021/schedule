@@ -50,8 +50,14 @@ type ZoneItem = {
   height: number;
   identical: boolean;
 };
-type DayLayout = { bars: BarItem[]; zones: ZoneItem[]; totalH: number };
-const EMPTY_LAYOUT: DayLayout = { bars: [], zones: [], totalH: 0 };
+type DayLayout = {
+  bars: BarItem[];
+  zones: ZoneItem[];
+  /** 只有截止时间的日程：用圆点标注，不占时间块 */
+  deadlines: ScheduleEvent[];
+  totalH: number;
+};
+const EMPTY_LAYOUT: DayLayout = { bars: [], zones: [], deadlines: [], totalH: 0 };
 
 /** '#RRGGBB' + 透明度 → rgba 字符串；用来做淡化的边框 */
 function alpha(hex: string, a: number): string {
@@ -346,6 +352,31 @@ const WeekPageView = memo(function WeekPageView({
                   ) : null}
                 </Pressable>
               ))}
+
+              {/* 只有截止时间的日程：右下角一个小空心圆点，不占时间块也不压标题 */}
+              {layout.deadlines.length > 0 ? (
+                <Pressable
+                  onPress={() => {
+                    if (layout.deadlines.length === 1) pressRef.current?.(layout.deadlines[0]);
+                    else overlapRef.current?.(layout.deadlines);
+                  }}
+                  style={({ pressed }) => [styles.deadlineDot, pressed && { opacity: 0.6 }]}
+                  hitSlop={10}
+                >
+                  <View
+                    style={[
+                      styles.deadlineRing,
+                      { borderColor: colorOf(layout.deadlines[0]).fg },
+                    ]}
+                  >
+                    {layout.deadlines.length > 1 ? (
+                      <Text style={[styles.deadlineCount, { color: colorOf(layout.deadlines[0]).fg }]}>
+                        {layout.deadlines.length}
+                      </Text>
+                    ) : null}
+                  </View>
+                </Pressable>
+              ) : null}
             </View>
           );
         })}
@@ -428,21 +459,17 @@ const WeekPages = memo(function WeekPages({
 
     const bars: Bar[] = [];
     const zones: Zone[] = [];
+    /** 只有截止、没有具体时间的日程：用圆点标注，不占时间块 */
+    const deadlines: ScheduleEvent[] = [];
     const titled = new Set<string>();
 
     const spans: Array<{ e: ScheduleEvent; st: number; en: number }> = [];
     for (const e of list) {
       const st = toMin(e.startTime);
       if (st === null) {
-        // 没有时间的事件：钉在当天最下面一行
-        bars.push({
-          kind: 'bar',
-          key: `untimed-${e.id}`,
-          e,
-          top: totalH - rowH + 1,
-          height: Math.max(6, rowH * 0.85),
-          showTitle: true,
-        });
+        // 没有具体时间（截止这类）：不占时间块，只留一个圆点标记，
+        // 免得整条底板盖住当天的日程标题
+        deadlines.push(e);
         continue;
       }
       const en = toMin(e.endTime) ?? st + 60;
@@ -531,7 +558,7 @@ const WeekPages = memo(function WeekPages({
       }
     }
 
-    return { bars, zones, totalH };
+    return { bars, zones, deadlines, totalH };
   };
 
   /** 每天的分段只跟数据、行高有关；选中态变化时不必重算 */
@@ -862,6 +889,25 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   zoneTitle: { fontSize: 7.5, fontWeight: '600', color: '#4B4B57', lineHeight: 10 },
+  /** 截止标记：右下角的小圆点，点击区靠 hitSlop 撑到 10pt */
+  deadlineDot: {
+    position: 'absolute',
+    right: 2,
+    bottom: 2,
+    zIndex: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deadlineRing: {
+    width: 13,
+    height: 13,
+    borderRadius: 13,
+    borderWidth: 1.4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.9)',
+  },
+  deadlineCount: { fontSize: 7, fontWeight: '700', lineHeight: 8 },
   blockInner: { paddingHorizontal: 3, paddingTop: 2, paddingBottom: 1 },
   blockTitle: { fontSize: 7.5, fontWeight: '600', lineHeight: 10 },
   blockMeta: { fontSize: 7, opacity: 0.75, lineHeight: 9 },

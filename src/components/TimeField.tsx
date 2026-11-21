@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { colors } from '../theme/tokens';
@@ -20,19 +20,27 @@ function split(value?: string): [number, number] {
  */
 export default function TimeField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const [h, m] = useMemo(() => split(value), [value]);
+  /**
+   * 拖动一个轮子时，另一个轮子的值必须取**最新**的。
+   * 之前用渲染闭包里的 m / h，拖动是连续的、渲染是异步的，
+   * 于是「滑小时」回调里拿到的还是旧分钟 —— 表现就是分钟被重置。
+   */
+  const latest = useRef(value);
+  latest.current = value;
+
   return (
     <View style={styles.row}>
       <MicroWheel
         values={HOURS}
         index={h}
-        onChange={(i) => onChange(`${HOURS[i]}:${MINUTES[m]}`)}
+        onChange={(i) => onChange(`${HOURS[i]}:${MINUTES[split(latest.current)[1]]}`)}
         width={32}
       />
       <Text style={styles.sep}>:</Text>
       <MicroWheel
         values={MINUTES}
         index={m}
-        onChange={(i) => onChange(`${HOURS[h]}:${MINUTES[i]}`)}
+        onChange={(i) => onChange(`${HOURS[split(latest.current)[0]]}:${MINUTES[i]}`)}
         width={32}
       />
     </View>

@@ -1,5 +1,5 @@
 import dayjs from 'dayjs';
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { colors } from '../theme/tokens';
@@ -22,11 +22,23 @@ function split(value?: string): [number, number, number] {
 }
 
 /**
- * 日期：三格横向微滚轮，高 30，和原来的输入框一样高。
- * 滑一下就换，不用键盘、不弹层，也不会把这一行撑成两行。
+ * 日期：三格横向微滚轮，高 44，和原来的输入框同高。
+ *
+ * 关键点：拖动是连续的、React 渲染是异步的。
+ * 所以每个轮子的 onChange 都不能用渲染闭包里的 y/m/d，
+ * 必须从 ref 里取**最新**的值，否则「滑年份」会把月/日重置回上一帧。
  */
-export default function DateField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export default function DateField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+}) {
   const [y, m, d] = useMemo(() => split(value), [value]);
+  const latest = useRef(value);
+  latest.current = value;
+
   const days = useMemo(
     () => Array.from({ length: daysIn(y, m) }, (_, i) => pad(i + 1)),
     [y, m],
@@ -36,18 +48,33 @@ export default function DateField({ value, onChange }: { value: string; onChange
   const emit = (ny: number, nm: number, nd: number) =>
     onChange(`${ny}-${pad(nm)}-${pad(Math.min(nd, daysIn(ny, nm)))}`);
 
+  const emitFromLatest = (patch: { y?: number; m?: number; d?: number }) => {
+    const [cy, cm, cd] = split(latest.current);
+    emit(patch.y ?? cy, patch.m ?? cm, patch.d ?? cd);
+  };
+
   return (
     <View style={styles.row}>
       <MicroWheel
         values={YEARS.map(String)}
         index={Math.max(0, YEARS.indexOf(y))}
-        onChange={(i) => emit(YEARS[i], m, day)}
+        onChange={(i) => emitFromLatest({ y: YEARS[i] })}
         width={44}
       />
       <Text style={styles.sep}>-</Text>
-      <MicroWheel values={MONTHS} index={m - 1} onChange={(i) => emit(y, i + 1, day)} width={32} />
+      <MicroWheel
+        values={MONTHS}
+        index={m - 1}
+        onChange={(i) => emitFromLatest({ m: i + 1 })}
+        width={32}
+      />
       <Text style={styles.sep}>-</Text>
-      <MicroWheel values={days} index={day - 1} onChange={(i) => emit(y, m, i + 1)} width={32} />
+      <MicroWheel
+        values={days}
+        index={day - 1}
+        onChange={(i) => emitFromLatest({ d: i + 1 })}
+        width={32}
+      />
     </View>
   );
 }
