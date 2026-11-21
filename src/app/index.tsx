@@ -159,6 +159,32 @@ export default function HomeScreen() {
   const byDate = useMemo(() => selectByDate(events), [events]);
 
   /**
+   * 列表要连贯显示所有周，但一次渲染几百天会卡。
+   * 这里只生成「有日程的那段区间 + 前后缓冲」，没有日程的周也会显示（方便翻页时的连续性）。
+   */
+  const listDates = useMemo(() => {
+    const today = dayjs();
+    const all = events.map((e) => e.date).sort();
+    const first = all.length > 0 ? dayjs(all[0]) : today;
+    const last = all.length > 0 ? dayjs(all[all.length - 1]) : today;
+    let start = mondayOf(first).subtract(7, 'day');
+    let end = mondayOf(last).add(13, 'day');
+    // 至少覆盖「今天所在周前后各两周」
+    const minStart = mondayOf(today).subtract(14, 'day');
+    const minEnd = mondayOf(today).add(28, 'day');
+    if (start.isAfter(minStart)) start = minStart;
+    if (end.isBefore(minEnd)) end = minEnd;
+
+    const out: string[] = [];
+    let cur = start;
+    while (cur.isBefore(end) || cur.isSame(end, 'day')) {
+      out.push(cur.format('YYYY-MM-DD'));
+      cur = cur.add(1, 'day');
+    }
+    return out;
+  }, [events]);
+
+  /**
    * 周 / 列表 切换。
    *
    * 这一版先做交叉淡入（120ms 出 / 180ms 入），把两个视图与数据打通；
@@ -167,21 +193,40 @@ export default function HomeScreen() {
    */
   const [view, setView] = useState<'week' | 'list'>('week');
   const viewFade = useRef(new Animated.Value(1)).current;
+  /** 切入列表要滚到的那一天 */
+  const [listFocusDate, setListFocusDate] = useState<string | null>(null);
+  /** 列表视口顶部那一天：切回周视图时据此定位 */
+  const [listTopDate, setListTopDate] = useState<string | null>(null);
+  const VIEW_FADE_OUT = 130;
+  const VIEW_FADE_IN = 200;
 
+  /**
+   * 周 / 列表 切换时的落点：
+   * 周 → 列表：本周落在今天；其它周落在那一周的周一。
+   * 列表 → 周：按列表视口顶部那一天所在的周。
+   */
   const toggleView = useCallback(() => {
     Animated.timing(viewFade, {
       toValue: 0,
-      duration: 120,
+      duration: VIEW_FADE_OUT,
       useNativeDriver: Platform.OS !== 'web',
     }).start(() => {
-      setView((v) => (v === 'week' ? 'list' : 'week'));
+      if (view === 'week') {
+        setListFocusDate(weekOffset === 0 ? dayjs().format('YYYY-MM-DD') : weeks[1].dates[0]);
+        setView('list');
+      } else {
+        const topDate = listTopDate ?? dayjs().format('YYYY-MM-DD');
+        const diff = mondayOf(dayjs(topDate)).diff(mondayOf(dayjs()), 'week');
+        setWeekOffset(diff);
+        setView('week');
+      }
       Animated.timing(viewFade, {
         toValue: 1,
-        duration: 180,
+        duration: VIEW_FADE_IN,
         useNativeDriver: Platform.OS !== 'web',
       }).start();
     });
-  }, [viewFade]);
+  }, [viewFade, view, weekOffset, weeks, listTopDate]);
 
   /* ---------------- 首次提示 ---------------- */
   const [toastOpen, setToastOpen] = useState(false);
@@ -598,7 +643,9 @@ export default function HomeScreen() {
             />
           ) : (
             <ListView
-              dates={weeks[1]?.dates ?? []}
+              dates={listDates}
+              focusDate={listFocusDate}
+              onTopDateChange={setListTopDate}
               events={byDate}
               onPressEdit={(e) => setEditing(e)}
               onPressDelete={(e) => {

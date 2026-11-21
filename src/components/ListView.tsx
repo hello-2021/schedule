@@ -37,6 +37,10 @@ interface Props {
   onPressDeadlines: (list: ScheduleEvent[]) => void;
   bottomInset: number;
   topInset: number;
+  /** 切入列表时要滚到的那一天（今天 / 那一周的周一） */
+  focusDate?: string | null;
+  /** 视口顶部那一天变了：用来在切回周视图时定位到对应周 */
+  onTopDateChange?: (date: string) => void;
 }
 
 const WEEKDAY = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
@@ -149,18 +153,60 @@ const ListView = memo(function ListView({
   onPressDeadlines,
   bottomInset,
   topInset,
+  focusDate,
+  onTopDateChange,
 }: Props) {
   const insets = useSafeAreaInsets();
   const [openId, setOpenId] = useState<string | null>(null);
 
+  // RN 0.88 的 ScrollView ref 类型是函数组件包装，这里只用 scrollTo，收窄成一个最小接口
+  const scrollRef = useRef<{ scrollTo?: (o: { y: number; animated?: boolean }) => void } | null>(null);
+  /** 每一天标题在内容里的 y 偏移：用 onLayout 收，切换时据此滚动 */
+  const offsets = useRef<Record<string, number>>({});
+  const lastTop = useRef<string | null>(null);
+
+  const scrollToDate = (date: string, animated = false) => {
+    const y = offsets.current[date];
+    if (y === undefined) return;
+    scrollRef.current?.scrollTo?.({ y: Math.max(0, y - topInset), animated });
+  };
+
+  // 切入列表：等布局完成后再滚，否则拿不到 offset
+  useEffect(() => {
+    if (!focusDate) return;
+    const t = setTimeout(() => {
+      scrollToDate(focusDate);
+      lastTop.current = focusDate;
+    }, 60);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusDate]);
+
+  const handleScroll = (y: number) => {
+    let top: string | null = null;
+    for (const date of dates) {
+      const o = offsets.current[date];
+      if (o === undefined) continue;
+      if (o <= y + 8) top = date;
+      else break;
+    }
+    if (top && top !== lastTop.current) {
+      lastTop.current = top;
+      onTopDateChange?.(top);
+    }
+  };
+
   return (
     <ScrollView
+      ref={scrollRef as never}
       style={styles.root}
       contentContainerStyle={{
         paddingTop: topInset,
         paddingBottom: bottomInset + insets.bottom + 24,
       }}
       showsVerticalScrollIndicator={false}
+      scrollEventThrottle={32}
+      onScroll={(e) => handleScroll(e.nativeEvent.contentOffset.y)}
     >
       {dates.map((date) => {
         const raw = events[date] ?? [];
@@ -168,7 +214,13 @@ const ListView = memo(function ListView({
         const deadlines = raw.filter((e) => !e.startTime);
 
         return (
-          <View key={date} style={styles.day}>
+          <View
+            key={date}
+            style={styles.day}
+            onLayout={(e) => {
+              offsets.current[date] = e.nativeEvent.layout.y;
+            }}
+          >
             {(() => {
               const isToday = date === dayjs().format('YYYY-MM-DD');
               return (

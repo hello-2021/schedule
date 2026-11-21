@@ -21,6 +21,8 @@ export const SEARCH_QUERY_SYSTEM = `
   "keywords": ["..."],
   "from": "YYYY-MM-DD" 或 null,
   "to": "YYYY-MM-DD" 或 null,
+  "fromTime": "HH:mm" 或 null,
+  "toTime": "HH:mm" 或 null,
   "kinds": ["class"|"exam"|"deadline"|"arrangement"|"planned"|"other"]
 }
 
@@ -38,7 +40,8 @@ mode 怎么选：
    - 课 / 上课 / 课程 → "class"
    - 会 / 组会 / 面试 / 体检 → "arrangement"
 4. keywords 不要放「日程」「安排」「事情」这类无信息量的词，也不要把日期塞进 keywords。
-5. 只输出 JSON，不要解释。
+5. 时段词换算：早上 05:00–09:00，上午 05:00–12:00，中午 11:00–14:00，下午 12:00–18:00，晚上 18:00–24:00；没提时段就都填 null。
+6. 只输出 JSON，不要解释。
 `.trim();
 
 /**

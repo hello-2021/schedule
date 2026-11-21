@@ -26,6 +26,9 @@ export interface SearchQuery {
   keywords: string[];
   from?: string;
   to?: string;
+  /** 时段过滤，'HH:mm'；只对有时间的事件生效 */
+  fromTime?: string;
+  toTime?: string;
   kinds: EventKind[];
 }
 
@@ -99,7 +102,20 @@ export async function parseSearchQuery(
         ? 'find'
         : 'browse';
 
-  return { mode, keywords, from: dateOf(parsed.from), to: dateOf(parsed.to), kinds };
+  const timeOf = (v: unknown) => {
+    const t = typeof v === 'string' ? v.trim() : '';
+    return /^\d{2}:\d{2}$/.test(t) ? t : undefined;
+  };
+
+  return {
+    mode,
+    keywords,
+    from: dateOf(parsed.from),
+    to: dateOf(parsed.to),
+    fromTime: timeOf(parsed.fromTime),
+    toTime: timeOf(parsed.toTime),
+    kinds,
+  };
 }
 
 /** 纯文本关键词匹配（不经过模型，输入时就实时用） */
@@ -122,6 +138,12 @@ export function runSearch(events: ScheduleEvent[], q: SearchQuery): ScheduleEven
     if (q.kinds.length > 0 && !q.kinds.includes(e.kind)) return false;
     if (from && e.date < from) return false;
     if (to && e.date > to) return false;
+    if (q.fromTime || q.toTime) {
+      // 没有具体时刻的事件（只有日期的截止）无法判断时段，排除掉更诚实
+      if (!e.startTime) return false;
+      if (q.fromTime && e.startTime < q.fromTime) return false;
+      if (q.toTime && e.startTime >= q.toTime) return false;
+    }
     return true;
   };
   const sorted = (list: ScheduleEvent[]) =>
@@ -232,6 +254,27 @@ export function parseTypedQuery(text: string): SearchQuery {
     }
   }
 
+  let fromTime: string | undefined;
+  let toTime: string | undefined;
+  const timeWords: Array<[string[], string, string]> = [
+    [['早上', '清晨'], '05:00', '09:00'],
+    [['上午'], '05:00', '12:00'],
+    [['中午'], '11:00', '14:00'],
+    [['下午'], '12:00', '18:00'],
+    [['晚上', '夜里'], '18:00', '24:00'],
+  ];
+  for (const [words, a, b] of timeWords) {
+    for (const w of words) {
+      if (rest.includes(w)) {
+        rest = rest.replace(w, ' ');
+        fromTime = a;
+        toTime = b;
+        break;
+      }
+    }
+    if (fromTime) break;
+  }
+
   const kindWords: Array<[string[], EventKind]> = [
     [['截止', 'ddl', 'DDL', 'due', '要交'], 'deadline'],
     [['考试', '测验', '期末'], 'exam'],
@@ -265,6 +308,8 @@ export function parseTypedQuery(text: string): SearchQuery {
     keywords,
     from,
     to,
+    fromTime,
+    toTime,
     kinds,
   };
 }

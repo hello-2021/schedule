@@ -108,6 +108,8 @@ export default function SearchScreen() {
           keywords: [],
           from: query.from,
           to: query.to,
+          fromTime: query.fromTime,
+          toTime: query.toTime,
           kinds: query.kinds,
         });
         const { ids, answer } = await pickByModel(text.trim() || '这段时间里有什么安排', windowList, aiConfig);
