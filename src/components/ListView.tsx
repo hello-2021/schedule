@@ -169,13 +169,20 @@ const ListView = memo(function ListView({
 
         return (
           <View key={date} style={styles.day}>
-            <View style={styles.dayHead}>
-              <Text style={styles.dayTitle}>{WEEKDAY[dayjs(date).day()]}</Text>
-              <Text style={styles.dayDate}>{dayjs(date).format('MM/DD')}</Text>
-              {date === dayjs().format('YYYY-MM-DD') ? (
-                <Text style={styles.todayTag}>今天</Text>
-              ) : null}
-            </View>
+            {(() => {
+              const isToday = date === dayjs().format('YYYY-MM-DD');
+              return (
+                <View style={[styles.dayHead, isToday && styles.dayHeadToday]}>
+                  <Text style={[styles.dayTitle, isToday && styles.dayTitleToday]}>
+                    {WEEKDAY[dayjs(date).day()]}
+                  </Text>
+                  <Text style={[styles.dayDate, isToday && styles.dayDateToday]}>
+                    {dayjs(date).format('MM/DD')}
+                  </Text>
+                  {isToday ? <Text style={styles.todayTag}>今天</Text> : null}
+                </View>
+              );
+            })()}
 
             {timed.length === 0 && deadlines.length === 0 ? (
               <Text style={styles.emptyDay}>没有安排</Text>
@@ -264,6 +271,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 6,
   },
+  /** 今天：左侧一条 3pt 主色竖线，日期变主色（方案 A，最克制） */
+  dayHeadToday: {
+    borderLeftWidth: 3,
+    borderLeftColor: colors.primary,
+    marginLeft: 13,
+    paddingLeft: 13,
+  },
+  dayTitleToday: { color: colors.primary },
+  dayDateToday: { color: colors.primary },
   dayTitle: { fontSize: 19, fontWeight: '700', color: colors.onSurface, letterSpacing: -0.2 },
   dayDate: { fontSize: 11, color: colors.onSurface2, fontVariant: ['tabular-nums'] },
   todayTag: {
