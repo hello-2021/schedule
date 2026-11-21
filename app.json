@@ -67,6 +67,12 @@
         {
           "photosPermission": "从相册选截图，识别里面的日程安排"
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": false
+        }
       ]
     ],
     "experiments": {

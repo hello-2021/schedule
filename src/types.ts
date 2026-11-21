@@ -277,6 +277,12 @@ export interface Settings {
   semesterStart: string;
   courses: Course[];
   buildings: Building[];
+  /** 日程提醒：本地通知，不需要账号和网络 */
+  notify?: {
+    enabled: boolean;
+    /** 提前多少分钟提醒 */
+    beforeMin: number;
+  };
 }
 
 /* ============================ 持久化 ============================ */

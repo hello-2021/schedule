@@ -32,6 +32,7 @@ import { parseImage, parseText } from '../lib/parse';
 import { mondayOf, weekDates, weekNumber, weekOfYear } from '../lib/date';
 import { useVoice } from '../lib/voice';
 import { describeConflicts, findConflicts } from '../lib/conflict';
+import { configureNotificationHandler, syncReminders } from '../lib/notify';
 import { deriveCapability, selectByDate, useAppStore } from '../store/events';
 import { colors, motion, radius, spacing } from '../theme/tokens';
 import type { ScheduleEvent } from '../types';
@@ -103,6 +104,15 @@ export default function HomeScreen() {
   /** 加载提示的透明度：进出都淡，不要「啪」地出现 */
   const loadingOp = useRef(new Animated.Value(0)).current;
   const loading = pickOpening || busy;
+
+  /** 通知：注册前台展示策略；日程或开关变化时整体重排提醒 */
+  useEffect(() => {
+    configureNotificationHandler();
+  }, []);
+
+  useEffect(() => {
+    void syncReminders(events, settings.notify?.enabled ?? false, settings.notify?.beforeMin ?? 10);
+  }, [events, settings.notify?.enabled, settings.notify?.beforeMin]);
 
   useEffect(() => {
     const c = loading ? motion.enter : motion.exit;
@@ -623,6 +633,7 @@ export default function HomeScreen() {
           setSelectMode(true);
         }}
         onDelete={askDeleteSelected}
+        onSearch={() => router.push('/search')}
         onSelectAll={toggleSelectAllThisWeek}
         allSelected={allThisWeekSelected}
         onBackToNow={() => setWeekOffset(0)}

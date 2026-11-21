@@ -8,6 +8,7 @@ export const defaultSettings = (): Settings => ({
   semesterStart: '',
   courses: [],
   buildings: [],
+  notify: { enabled: false, beforeMin: 10 },
 });
 
 export const defaultAIConfig = (): AIConfig => ({
@@ -69,6 +70,7 @@ function migrate(input: unknown): PersistedState {
     semesterStart: s.settings?.semesterStart ?? '',
     courses: s.settings?.courses ?? [],
     buildings: s.settings?.buildings ?? [],
+    notify: s.settings?.notify ?? { enabled: false, beforeMin: 10 },
   };
 
   return {

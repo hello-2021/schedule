@@ -9,6 +9,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -20,6 +21,7 @@ import { weekNumber } from '../lib/date';
 import { exportArchive, readArchive } from '../lib/archive';
 import { coursesFromIcs, parseIcs, toScheduleEvents } from '../lib/ics';
 import { useSafeBack } from '../lib/navigation';
+import { ensurePermission, syncReminders } from '../lib/notify';
 import { useRouter } from 'expo-router';
 import { deriveCapability, useAppStore } from '../store/events';
 import { colors, radius, spacing, typography } from '../theme/tokens';
@@ -56,6 +58,9 @@ export default function SettingsScreen() {
   /** .sched 存档 */
   const [backupMsg, setBackupMsg] = useState('');
   const [busyBackup, setBusyBackup] = useState(false);
+
+  /** 提醒开关的一句话反馈 */
+  const [notifyMsg, setNotifyMsg] = useState('');
 
   /** 导入课表：选 .ics → 解析 → 直接落库，结果写在 importMsg 里 */
   const [importing, setImporting] = useState(false);
@@ -244,6 +249,25 @@ export default function SettingsScreen() {
     }
   };
 
+  /** 开关提醒：先把系统权限要到，再回来改设置 */
+  const toggleNotify = async (next: boolean) => {
+    setNotifyMsg('');
+    if (next) {
+      const ok = await ensurePermission();
+      if (!ok) {
+        setNotifyMsg('系统里没给通知权限，去「设置 → 通知 → 日程翻译官」打开。');
+        return;
+      }
+    }
+    patchSettings({ notify: { enabled: next, beforeMin: settings.notify?.beforeMin ?? 10 } });
+    const count = await syncReminders(
+      useAppStore.getState().events,
+      next,
+      settings.notify?.beforeMin ?? 10,
+    );
+    setNotifyMsg(next ? `已为 ${count} 条日程排好提醒` : '已关闭提醒');
+  };
+
   const beginEditStart = () => {
     setStartDraft(settings.semesterStart);
     setStartErr('');
@@ -430,6 +454,21 @@ export default function SettingsScreen() {
             <Text style={styles.meta}>
               未配置 key 时，语音、截图、对话入口不可用；手动创建和导入课表始终可用。
             </Text>
+          </View>
+
+          <Text style={styles.section}>提醒</Text>
+          <View style={styles.card}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.cardTitle}>日程提醒</Text>
+              <Switch
+                value={settings.notify?.enabled ?? false}
+                onValueChange={toggleNotify}
+              />
+            </View>
+            <Text style={styles.meta}>
+              本地通知，提前 {settings.notify?.beforeMin ?? 10} 分钟提醒；不联网、不上传。
+            </Text>
+            {notifyMsg ? <Text style={styles.meta}>{notifyMsg}</Text> : null}
           </View>
 
           <Text style={styles.section}>课表</Text>

@@ -32,6 +32,8 @@ interface Props {
   onSettings: () => void;
   onSelect: () => void;
   onDelete: () => void;
+  /** 打开搜索页 */
+  onSearch: () => void;
   /** 多选时全选当前这一页的日程 */
   onSelectAll: () => void;
   allSelected: boolean;
@@ -100,6 +102,7 @@ function BottomBar({
   onSettings,
   onSelect,
   onDelete,
+  onSearch,
   onSelectAll,
   allSelected,
   onBackToNow,
@@ -133,6 +136,12 @@ function BottomBar({
         <Animated.View layout={layout} style={[styles.slot, styles.slotDivider]}>
           <Cell label="设置" onPress={voiceActive ? noop : onSettings}>
             <SettingsIcon size={17} />
+          </Cell>
+        </Animated.View>
+
+        <Animated.View layout={layout} style={[styles.slot, styles.slotDivider]}>
+          <Cell label="搜索" onPress={voiceActive ? noop : onSearch}>
+            <View style={styles.searchRing} />
           </Cell>
         </Animated.View>
 
@@ -306,6 +315,14 @@ const styles = StyleSheet.create({
   cellLabelActive: { color: colors.primary, fontWeight: '600' },
   cellLabelDanger: { color: colors.danger },
 
+  /* 搜索：一个空心圆环，和「选择」的方框区分开 */
+  searchRing: {
+    width: 12,
+    height: 12,
+    borderRadius: 12,
+    borderWidth: 1.4,
+    borderColor: colors.onSurface2,
+  },
   /* 选择：一个空方框，选中时填成主色方块 */
   bracket: {
     width: 13,
