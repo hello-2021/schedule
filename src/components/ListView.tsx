@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
-import { memo } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { memo, useRef, useState } from 'react';
+import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colorOf } from './WeekGrid';
@@ -10,24 +10,22 @@ import type { ScheduleEvent } from '../types';
 /**
  * 列表视图（方向 A：时间轴）。
  *
- * 和周视图是同一份数据、同一周，所以切换时只是"同一批日程换了个摆放方式"。
+ * 和周视图是同一份数据、同一周，所以切换只是"同一批日程换了个摆放方式"。
  *
  * 行结构：
  *   08:00   高等数学
  *   09:45   博5-B106
  *
- * 结束时间只在存在时显示（截止类没有结束时间，就不占第二行）。
- * 没有具体时间的「截止」不进日程行，统一在当天末尾用一行小字提示。
+ * 点一行 → 详情在这一行下面就地展开（缩进卡片，不是弹层）：
+ * 展开/收起只用一条高度动画 + 透明度，不动位置，因此不会整页跳。
  */
 
 interface Props {
-  /** 当前这一周的 7 天，YYYY-MM-DD */
   dates: string[];
-  /** 按日期分组的事件 */
   events: Record<string, ScheduleEvent[]>;
-  onPressEvent: (e: ScheduleEvent) => void;
+  onPressEdit: (e: ScheduleEvent) => void;
+  onPressDelete: (e: ScheduleEvent) => void;
   onPressDeadlines: (list: ScheduleEvent[]) => void;
-  /** 底栏高度，用来留出滚动余量 */
   bottomInset: number;
   topInset: number;
 }
@@ -38,15 +36,106 @@ function byStart(a: ScheduleEvent, b: ScheduleEvent) {
   return (a.startTime ?? '99:99').localeCompare(b.startTime ?? '99:99');
 }
 
+/** 展开的详情卡片：高度自己量，展开时从 0 补到量到的高度 */
+function DetailCard({
+  event,
+  open,
+  onEdit,
+  onDelete,
+}: {
+  event: ScheduleEvent;
+  open: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const [contentH, setContentH] = useState(0);
+  const anim = useRef(new Animated.Value(0)).current;
+
+  // 目标高度：内容量到多少就开到多少；第一次还没量到就保持 0
+  const target = open ? contentH : 0;
+
+  return (
+    <Animated.View
+      style={{ height: contentH === 0 ? undefined : anim, overflow: 'hidden' }}
+      pointerEvents={open ? 'auto' : 'none'}
+    >
+      <View
+        onLayout={(e) => {
+          const h = e.nativeEvent.layout.height;
+          if (h === contentH) return;
+          setContentH(h);
+          if (open) {
+            Animated.timing(anim, {
+              toValue: h,
+              duration: 300,
+              easing: Easing.bezier(0.32, 0.72, 0.24, 1),
+              useNativeDriver: false,
+            }).start();
+          } else {
+            anim.setValue(0);
+          }
+        }}
+      >
+        <Animated.View
+          style={[
+            styles.detail,
+            {
+              opacity: anim.interpolate({
+                inputRange: [0, Math.max(1, contentH)],
+                outputRange: [0, 1],
+                extrapolate: 'clamp',
+              }),
+            },
+          ]}
+        >
+          <Text style={styles.detailTitle}>{event.title}</Text>
+          <Text style={styles.detailMeta}>
+            {event.startTime ?? '--:--'}
+            {event.endTime ? ` – ${event.endTime}` : ''}
+            {event.location ? ` · ${event.location}` : ''}
+          </Text>
+          {event.sourceText ? (
+            <Text style={styles.detailSource} numberOfLines={3}>
+              原话：{event.sourceText}
+            </Text>
+          ) : null}
+          <View style={styles.acts}>
+            <Pressable
+              onPress={onEdit}
+              style={({ pressed }) => [styles.act, styles.actPrimary, pressed && { opacity: 0.85 }]}
+            >
+              <Text style={[styles.actText, styles.actTextPrimary]}>编辑</Text>
+            </Pressable>
+            <Pressable
+              onPress={onDelete}
+              style={({ pressed }) => [styles.act, pressed && { opacity: 0.7 }]}
+            >
+              <Text style={[styles.actText, styles.actTextDanger]}>删除</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {}}
+              style={({ pressed }) => [styles.act, pressed && { opacity: 0.7 }]}
+            >
+              <Text style={styles.actText}>查看原话</Text>
+            </Pressable>
+          </View>
+        </Animated.View>
+      </View>
+    </Animated.View>
+  );
+}
+
 const ListView = memo(function ListView({
   dates,
   events,
-  onPressEvent,
+  onPressEdit,
+  onPressDelete,
   onPressDeadlines,
   bottomInset,
   topInset,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const [openId, setOpenId] = useState<string | null>(null);
 
   return (
     <ScrollView
@@ -78,30 +167,44 @@ const ListView = memo(function ListView({
 
             {timed.map((e) => {
               const c = colorOf(e);
+              const open = openId === e.id;
               return (
-                <Pressable
-                  key={e.id}
-                  onPress={() => onPressEvent(e)}
-                  style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}
-                >
-                  <View style={styles.timeCol}>
-                    <Text style={styles.time}>{e.startTime}</Text>
-                    {e.endTime ? <Text style={styles.timeEnd}>{e.endTime}</Text> : null}
-                  </View>
-                  <View style={styles.body}>
-                    <View style={styles.titleRow}>
-                      <View style={[styles.dot, { borderColor: c.fg }]} />
-                      <Text style={styles.title} numberOfLines={1}>
-                        {e.title}
-                      </Text>
+                <View key={e.id}>
+                  <Pressable
+                    onPress={() => setOpenId(open ? null : e.id)}
+                    style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}
+                  >
+                    <View style={styles.timeCol}>
+                      <Text style={styles.time}>{e.startTime}</Text>
+                      {e.endTime ? <Text style={styles.timeEnd}>{e.endTime}</Text> : null}
                     </View>
-                    {e.location ? (
-                      <Text style={styles.meta} numberOfLines={1}>
-                        {e.location}
-                      </Text>
-                    ) : null}
-                  </View>
-                </Pressable>
+                    <View style={[styles.body, !open && styles.bodyLine]}>
+                      <View style={styles.titleRow}>
+                        <View
+                          style={[
+                            styles.dot,
+                            { borderColor: c.fg, backgroundColor: open ? c.fg : 'transparent' },
+                          ]}
+                        />
+                        <Text style={styles.title} numberOfLines={1}>
+                          {e.title}
+                        </Text>
+                      </View>
+                      {e.location ? (
+                        <Text style={styles.meta} numberOfLines={1}>
+                          {e.location}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </Pressable>
+
+                  <DetailCard
+                    event={e}
+                    open={open}
+                    onEdit={() => onPressEdit(e)}
+                    onDelete={() => onPressDelete(e)}
+                  />
+                </View>
               );
             })}
 
@@ -173,16 +276,41 @@ const styles = StyleSheet.create({
   timeCol: { width: 40, alignItems: 'flex-end' },
   time: { fontSize: 12, color: colors.onSurface, fontVariant: ['tabular-nums'] },
   timeEnd: { fontSize: 9.5, color: colors.onSurface2, fontVariant: ['tabular-nums'] },
-  body: {
-    flex: 1,
-    paddingBottom: 7,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.outline,
-  },
+  body: { flex: 1, paddingBottom: 7 },
+  bodyLine: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.outline },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   dot: { width: 7, height: 7, borderRadius: 7, borderWidth: 1.6 },
   title: { ...typography.body, fontSize: 14, color: colors.onSurface, flex: 1 },
   meta: { ...typography.caption, fontSize: 11, color: colors.onSurface2, marginTop: 1, marginLeft: 13 },
+
+  /* 展开卡片：缩进到标题位置，浅灰底 */
+  detail: {
+    marginLeft: 66,
+    marginRight: 16,
+    marginBottom: 10,
+    borderRadius: 10,
+    backgroundColor: '#F7F7FC',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  detailTitle: { fontSize: 13, fontWeight: '600', color: colors.onSurface },
+  detailMeta: { ...typography.caption, fontSize: 11.5, color: colors.onSurface2, marginTop: 2 },
+  detailSource: { ...typography.caption, fontSize: 11, color: '#8a8a99', marginTop: 6, lineHeight: 16 },
+  acts: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  act: {
+    paddingHorizontal: 12,
+    height: 30,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.outline,
+  },
+  actPrimary: { backgroundColor: colors.primary, borderColor: 'transparent' },
+  actText: { fontSize: 11.5, color: colors.onSurface2 },
+  actTextPrimary: { color: '#fff', fontWeight: '600' },
+  actTextDanger: { color: colors.danger },
 
   deadlineRow: {
     flexDirection: 'row',

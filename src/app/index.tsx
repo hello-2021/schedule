@@ -600,7 +600,16 @@ export default function HomeScreen() {
             <ListView
               dates={weeks[1]?.dates ?? []}
               events={byDate}
-              onPressEvent={(e) => setSelected(e)}
+              onPressEdit={(e) => setEditing(e)}
+              onPressDelete={(e) => {
+                showAlert(
+                  '删除这条日程？',
+                  `${e.title} ${e.startTime ?? ''}`.trim(),
+                  () => removeEvent(e.id),
+                  '删除',
+                  { cancelText: '取消', danger: true },
+                );
+              }}
               onPressDeadlines={setOverlapList}
               bottomInset={bottomBarH}
               topInset={0}
