@@ -41,6 +41,18 @@ interface Props {
 
 const WEEKDAY = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 
+/** 起止完全相同的归一组：列表里当成一条"重叠"展示，展开后依次列出 */
+function groupBySameTime(list: ScheduleEvent[]): ScheduleEvent[][] {
+  const map = new Map<string, ScheduleEvent[]>();
+  for (const e of list) {
+    const key = `${e.startTime}-${e.endTime ?? ''}`;
+    const arr = map.get(key);
+    if (arr) arr.push(e);
+    else map.set(key, [e]);
+  }
+  return [...map.values()];
+}
+
 function byStart(a: ScheduleEvent, b: ScheduleEvent) {
   return (a.startTime ?? '99:99').localeCompare(b.startTime ?? '99:99');
 }
@@ -54,15 +66,15 @@ function byStart(a: ScheduleEvent, b: ScheduleEvent) {
  * 现在展开/收起直接挂载卸载，高度变化交给列表自身，稳定优先。
  */
 function DetailCard({
-  event,
+  members,
   open,
   onEdit,
   onDelete,
 }: {
-  event: ScheduleEvent;
+  members: ScheduleEvent[];
   open: boolean;
-  onEdit: () => void;
-  onDelete: () => void;
+  onEdit: (e: ScheduleEvent) => void;
+  onDelete: (e: ScheduleEvent) => void;
 }) {
   const anim = useRef(new Animated.Value(0)).current;
 
@@ -87,37 +99,43 @@ function DetailCard({
       }}
     >
       <View style={styles.detail}>
-        <Text style={styles.detailTitle}>{event.title}</Text>
-        <Text style={styles.detailMeta}>
-          {event.startTime ?? '--:--'}
-          {event.endTime ? ` – ${event.endTime}` : ''}
-          {event.location ? ` · ${event.location}` : ''}
-        </Text>
-        {event.sourceText ? (
-          <Text style={styles.detailSource} numberOfLines={3}>
-            原话：{event.sourceText}
-          </Text>
-        ) : null}
-        <View style={styles.acts}>
-          <Pressable
-            onPress={onEdit}
-            style={({ pressed }) => [styles.act, styles.actPrimary, pressed && { opacity: 0.85 }]}
-          >
-            <Text style={[styles.actText, styles.actTextPrimary]}>编辑</Text>
-          </Pressable>
-          <Pressable
-            onPress={onDelete}
-            style={({ pressed }) => [styles.act, pressed && { opacity: 0.7 }]}
-          >
-            <Text style={[styles.actText, styles.actTextDanger]}>删除</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => {}}
-            style={({ pressed }) => [styles.act, pressed && { opacity: 0.7 }]}
-          >
-            <Text style={styles.actText}>查看原话</Text>
-          </Pressable>
-        </View>
+        {members.map((event, i) => (
+          <View key={event.id} style={i > 0 ? styles.detailMemberGap : undefined}>
+            <Text style={styles.detailTitle}>{event.title}</Text>
+            <Text style={styles.detailMeta}>
+              {event.startTime ?? '--:--'}
+              {event.endTime ? ` – ${event.endTime}` : ''}
+              {event.location ? ` · ${event.location}` : ''}
+            </Text>
+            {members.length === 1 && event.sourceText ? (
+              <Text style={styles.detailSource} numberOfLines={3}>
+                原话：{event.sourceText}
+              </Text>
+            ) : null}
+            {members.length === 1 ? (
+              <View style={styles.acts}>
+                <Pressable
+                  onPress={() => onEdit(event)}
+                  style={({ pressed }) => [styles.act, styles.actPrimary, pressed && { opacity: 0.85 }]}
+                >
+                  <Text style={[styles.actText, styles.actTextPrimary]}>编辑</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => onDelete(event)}
+                  style={({ pressed }) => [styles.act, pressed && { opacity: 0.7 }]}
+                >
+                  <Text style={[styles.actText, styles.actTextDanger]}>删除</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {}}
+                  style={({ pressed }) => [styles.act, pressed && { opacity: 0.7 }]}
+                >
+                  <Text style={styles.actText}>查看原话</Text>
+                </Pressable>
+              </View>
+            ) : null}
+          </View>
+        ))}
       </View>
     </Animated.View>
   );
@@ -163,7 +181,8 @@ const ListView = memo(function ListView({
               <Text style={styles.emptyDay}>没有安排</Text>
             ) : null}
 
-            {timed.map((e) => {
+            {groupBySameTime(timed).map((group) => {
+              const e = group[0];
               const c = colorOf(e);
               const open = openId === e.id;
               return (
@@ -185,7 +204,7 @@ const ListView = memo(function ListView({
                           ]}
                         />
                         <Text style={styles.title} numberOfLines={1}>
-                          {e.title}
+                          {group.length > 1 ? `${e.title} 等 ${group.length} 条` : e.title}
                         </Text>
                       </View>
                       {e.location ? (
@@ -197,10 +216,10 @@ const ListView = memo(function ListView({
                   </Pressable>
 
                   <DetailCard
-                    event={e}
+                    members={group}
                     open={open}
-                    onEdit={() => onPressEdit(e)}
-                    onDelete={() => onPressDelete(e)}
+                    onEdit={onPressEdit}
+                    onDelete={onPressDelete}
                   />
                 </View>
               );
@@ -290,6 +309,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#F7F7FC',
     paddingHorizontal: 12,
     paddingVertical: 10,
+  },
+  detailMemberGap: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.outline,
   },
   detailTitle: { fontSize: 13, fontWeight: '600', color: colors.onSurface },
   detailMeta: { ...typography.caption, fontSize: 11.5, color: colors.onSurface2, marginTop: 2 },

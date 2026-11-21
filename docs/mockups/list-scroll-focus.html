@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>列表视图 · 滚动定位与今天高亮</title>
+<style>
+  :root{--ink:#16161d;--ink2:#6b6b7b;--line:#ecedf4;--primary:#4f46e5;--paper:#f7f7fc}
+  *{box-sizing:border-box}
+  body{margin:0;padding:18px;background:#ececf3;font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;color:var(--ink)}
+  h1{font-size:13.5px;margin:0 0 3px}
+  .sub{font-size:10px;color:var(--ink2);margin:0 0 14px}
+  .row{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start}
+  .panel{width:300px;background:#fff;border-radius:14px;padding:10px;box-shadow:0 4px 16px rgba(20,20,40,.06)}
+  .cap{font-size:11px;font-weight:650}
+  .cap span{font-weight:400;color:var(--ink2);font-size:9.5px}
+  .note{font-size:9px;color:var(--ink2);line-height:1.5;margin-top:7px}
+  .vp{position:relative;height:330px;margin-top:8px;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:#fff}
+
+  .day{padding:10px 12px 4px;display:flex;align-items:baseline;gap:7px}
+  .day b{font-size:17px;font-weight:700}
+  .day i{font-style:normal;font-size:10px;color:var(--ink2)}
+  .ev{padding:6px 12px;display:flex;gap:8px}
+  .t{width:36px;text-align:right;font-size:11px;font-variant-numeric:tabular-nums}
+  .t small{display:block;font-size:8.5px;color:var(--ink2)}
+  .bd{flex:1;padding-bottom:5px;border-bottom:1px solid var(--line)}
+  .tt{font-size:13px;display:flex;align-items:center;gap:6px}
+  .dot{width:6px;height:6px;border-radius:6px;border:1.5px solid}
+  .mt{font-size:10px;color:var(--ink2);margin-left:12px}
+
+  /* 滚动内容：用 translateY 循环演示"跳到某天置顶" */
+  .scroller{position:absolute;left:0;right:0;top:0;animation:jumpToday 9s cubic-bezier(.32,.72,.24,1) infinite}
+  @keyframes jumpToday{
+    0%,12%{transform:translateY(-150px)}     /* 周二 11/17 在顶部 */
+    40%,80%{transform:translateY(-330px)}    /* 星期六 11/21（今天）落到顶部 */
+    100%{transform:translateY(-150px)}
+  }
+  .scroller2{position:absolute;left:0;right:0;top:0;animation:jumpOther 9s cubic-bezier(.32,.72,.24,1) infinite}
+  @keyframes jumpOther{
+    0%,12%{transform:translateY(-90px)}
+    40%,80%{transform:translateY(-262px)}    /* 下周一 11/23 落到顶部 */
+    100%{transform:translateY(-90px)}
+  }
+
+  .bar{position:absolute;left:0;right:0;bottom:0;height:42px;display:flex;border-top:1px solid var(--line);background:#fff;z-index:5}
+  .cell{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:8px;color:var(--ink2);gap:1px}
+  .cell b{font-size:11px}
+  .cell.on{color:var(--primary);background:#eef0ff}
+  .tag{font-size:8px;color:var(--primary);background:#eef0ff;padding:1px 5px;border-radius:5px}
+
+  /* 三个今日高亮方向 */
+  .h1 .today{background:transparent;border-left:3px solid var(--primary);margin-left:9px;padding-left:9px}
+  .h1 .today .day b{color:var(--primary)}
+  .h2 .today{background:#eef0ff;border-radius:10px;margin:4px 8px}
+  .h2 .today .day b{color:var(--primary)}
+  .h3 .today{position:relative}
+  .h3 .today .day b{color:var(--primary)}
+  .h3 .today .day i{color:var(--primary)}
+  .h3 .today::before{content:"";position:absolute;left:8px;right:8px;top:0;height:2px;background:var(--primary);border-radius:2px}
+</style></head><body>
+<h1>列表视图 · 3 个滚动定位 + 3 个今天高亮</h1>
+<p class="sub">前两块演示「切过去落在哪一天」，第三块是今天高亮的三个方向（可以只选一个）。</p>
+<div class="row">
+
+  <section class="panel">
+    <div class="cap">① 周 → 列表：本周 <span>／落在今天</span></div>
+    <div class="vp">
+      <div class="scroller">
+        <div class="day"><b>星期二</b><i>11/17</i></div>
+        <div class="ev"><div class="t">10:15<small>12:00</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#0e7490"></span>理解当代中国</div><div class="mt">博5-B106</div></div></div>
+        <div class="day"><b>星期五</b><i>11/20</i></div>
+        <div class="ev"><div class="t">14:00<small>15:45</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#4c1d95"></span>计算思维与人工智能基础</div><div class="mt">博1-C102</div></div></div>
+        <div class="day today"><b>星期六</b><i>11/21</i><span class="tag">今天</span></div>
+        <div class="ev"><div class="t">19:00<small>20:30</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#1e3a8a"></span>高等数学（1）· 复习</div><div class="mt">图书馆</div></div></div>
+        <div class="day"><b>星期日</b><i>11/22</i></div>
+        <div class="ev"><div class="t">20:40<small>21:25</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#1e3a8a"></span>英语训练</div></div></div>
+        <div class="day"><b>星期一</b><i>11/23</i></div>
+        <div class="ev"><div class="t">08:00<small>09:45</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#1e3a8a"></span>高等数学</div><div class="mt">博5-B106</div></div></div>
+      </div>
+      <div class="bar"><div class="cell on"><b>☰</b>列表</div><div class="cell"><b>▤</b>周</div><div class="cell"><b>◉</b>搜索</div><div class="cell"><b>＋</b></div></div>
+    </div>
+    <div class="note">本周时：滚到「今天」那一天，让它贴住页面顶部（不是滚到今天的某条日程，是日期标题）。</div>
+  </section>
+
+  <section class="panel">
+    <div class="cap">② 周 → 列表：非本周 <span>／落在该周第一天</span></div>
+    <div class="vp">
+      <div class="scroller2">
+        <div class="day"><b>星期五</b><i>11/20</i></div>
+        <div class="ev"><div class="t">14:00<small>15:45</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#4c1d95"></span>计算思维</div></div></div>
+        <div class="day"><b>星期六</b><i>11/21</i><span class="tag">今天</span></div>
+        <div class="ev"><div class="t">19:00<small>20:30</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#1e3a8a"></span>复习</div></div></div>
+        <div class="day"><b>星期日</b><i>11/22</i></div>
+        <div class="ev"><div class="t">20:40<small>21:25</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#1e3a8a"></span>英语训练</div></div></div>
+        <div class="day"><b>星期一</b><i>11/23</i></div>
+        <div class="ev"><div class="t">08:00<small>09:45</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#1e3a8a"></span>高等数学</div><div class="mt">博5-B106</div></div></div>
+        <div class="day"><b>星期二</b><i>11/24</i></div>
+        <div class="ev"><div class="t">10:15<small>12:00</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#0e7490"></span>理解当代中国</div></div></div>
+      </div>
+      <div class="bar"><div class="cell on"><b>☰</b>列表</div><div class="cell"><b>▤</b>周</div><div class="cell"><b>◉</b>搜索</div><div class="cell"><b>＋</b></div></div>
+    </div>
+    <div class="note">翻到别的周再切列表时：落在那一周的周一（第一列），保证"看到的就是刚才那一周"。</div>
+  </section>
+
+  <section class="panel">
+    <div class="cap">③ 列表 → 周 <span>／按顶部那一天定位</span></div>
+    <div class="vp">
+      <div style="position:absolute;left:0;right:0;top:0;height:330px;background:#fff">
+        <div class="day"><b>星期一</b><i>11/23</i></div>
+        <div class="ev"><div class="t">08:00<small>09:45</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#1e3a8a"></span>高等数学</div><div class="mt">博5-B106</div></div></div>
+        <div class="day"><b>星期二</b><i>11/24</i></div>
+        <div class="ev"><div class="t">10:15<small>12:00</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#0e7490"></span>理解当代中国</div></div></div>
+        <div style="position:absolute;left:0;right:0;top:118px;height:2px;background:var(--primary);animation:scan 9s infinite"></div>
+        <div style="position:absolute;left:12px;right:12px;top:132px;font-size:9px;color:var(--ink2);line-height:1.6">
+          ↑ 页面最上面这一天决定切回哪一周<br>
+          （11/23 属于第 47 周 → 周视图直接打开第 47 周）
+        </div>
+        <div style="position:absolute;left:12px;right:12px;top:200px;border-top:1px dashed var(--line)"></div>
+        <div style="position:absolute;left:12px;right:12px;top:214px;font-size:9px;color:var(--ink2);line-height:1.7">
+          如果那天正好在周与周的分界（周日/周一），<br>
+          规则按「那天所在的周」处理 —— 周一 11/23 属于下一周。
+        </div>
+      </div>
+      <div class="bar"><div class="cell"><b>☰</b>列表</div><div class="cell on"><b>▤</b>周</div><div class="cell"><b>◉</b>搜索</div><div class="cell"><b>＋</b></div></div>
+    </div>
+    <div class="note">不看滚动比例，只认"当前视口顶部那一天"：简单、可预测、不会因为两侧高度不同而错位。</div>
+  </section>
+</div>
+
+<h1 style="margin-top:22px">今天高亮 · 3 个方向</h1>
+<p class="sub">都在同一份列表上，只改"今天"那一天的呈现。</p>
+<div class="row">
+  <section class="panel h1">
+    <div class="cap">方向 1 · 左侧竖条 <span>／最克制</span></div>
+    <div class="vp" style="height:260px">
+      <div class="day"><b>星期五</b><i>11/20</i></div>
+      <div class="ev"><div class="t">14:00<small>15:45</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#4c1d95"></span>计算思维</div></div></div>
+      <div class="today"><div class="day"><b>星期六</b><i>11/21</i></div>
+        <div class="ev"><div class="t">19:00<small>20:30</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#1e3a8a"></span>高等数学（1）· 复习</div></div></div>
+        <div class="ev"><div class="t">20:40<small>21:25</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#1e3a8a"></span>英语训练</div></div></div>
+      </div>
+      <div class="day"><b>星期日</b><i>11/22</i></div>
+    </div>
+    <div class="note">只用一条主色竖线 + 日期变主色。安静，但滚动时容易错过。</div>
+  </section>
+
+  <section class="panel h2">
+    <div class="cap">方向 2 · 整块浅色底 <span>／最醒目</span></div>
+    <div class="vp" style="height:260px">
+      <div class="day"><b>星期五</b><i>11/20</i></div>
+      <div class="ev"><div class="t">14:00<small>15:45</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#4c1d95"></span>计算思维</div></div></div>
+      <div class="today">
+        <div class="day"><b>星期六</b><i>11/21</i></div>
+        <div class="ev"><div class="t">19:00<small>20:30</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#1e3a8a"></span>高等数学（1）· 复习</div></div></div>
+        <div class="ev"><div class="t">20:40<small>21:25</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#1e3a8a"></span>英语训练</div></div></div>
+      </div>
+      <div class="day"><b>星期日</b><i>11/22</i></div>
+    </div>
+    <div class="note">整天包一块淡主色底 + 圆角。一眼看到"我在今天"，但面积大，列表会更花。</div>
+  </section>
+
+  <section class="panel h3">
+    <div class="cap">方向 3 · 顶部色线 + 主色日期 <span>／折中</span></div>
+    <div class="vp" style="height:260px">
+      <div class="day"><b>星期五</b><i>11/20</i></div>
+      <div class="ev"><div class="t">14:00<small>15:45</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#4c1d95"></span>计算思维</div></div></div>
+      <div class="today">
+        <div class="day"><b>星期六</b><i>11/21</i></div>
+        <div class="ev"><div class="t">19:00<small>20:30</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#1e3a8a"></span>高等数学（1）· 复习</div></div></div>
+        <div class="ev"><div class="t">20:40<small>21:25</small></div><div class="bd"><div class="tt"><span class="dot" style="border-color:#1e3a8a"></span>英语训练</div></div></div>
+      </div>
+      <div class="day"><b>星期日</b><i>11/22</i></div>
+    </div>
+    <div class="note">日期行上面加一条 2pt 主色线，星期与日期都变主色。有边界感又不铺满。</div>
+  </section>
+</div>
+</body></html>
