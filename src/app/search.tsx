@@ -246,7 +246,7 @@ export default function SearchScreen() {
           {text.trim() ? (
             <>
               <Text style={styles.emptyTitle}>没找到</Text>
-              <Text style={styles.emptyHint}>换个词试试；按住右下角的麦克风就能直接说</Text>
+              <Text style={styles.emptyHint}>换个词试试，或者按住右下角直接询问ai。</Text>
             </>
           ) : (
             <>
@@ -258,7 +258,6 @@ export default function SearchScreen() {
                   setAiAnswer('');
                 }}
               />
-              <Text style={styles.emptyHint}>打字也行；按住右下角的麦克风就能直接说</Text>
             </>
           )}
         </View>
