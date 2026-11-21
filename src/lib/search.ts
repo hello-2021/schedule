@@ -188,3 +188,83 @@ export async function pickByModel(
   const answer = typeof parsed.answer === 'string' ? parsed.answer.trim() : '';
   return { ids: ids.length > 0 ? ids : candidates.map((e) => e.id), answer };
 }
+
+/**
+ * 打字时的本地查询解析。
+ *
+ * 为什么需要它：打字是不会经过模型的（省 token、也保证即时），
+ * 但「今天」「今晚」「这周截止」这类词本身不是标题里的内容，
+ * 直接当关键词去匹配标题永远是零结果。这里先把这些词抽成日期/类型条件，
+ * 剩下才是关键词；抽完没有关键词就退化成 browse（按范围列出来）。
+ */
+export function parseTypedQuery(text: string): SearchQuery {
+  const now = dayjs();
+  let rest = text.trim();
+  let from: string | undefined;
+  let to: string | undefined;
+  const kinds: EventKind[] = [];
+
+  const takeDate = (words: string[], start: dayjs.Dayjs, end?: dayjs.Dayjs) => {
+    for (const w of words) {
+      if (rest.includes(w)) {
+        rest = rest.replace(w, ' ');
+        from = start.format('YYYY-MM-DD');
+        to = (end ?? start).format('YYYY-MM-DD');
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // 一周从周一开始（dayjs 默认是周日），否则「这周」会多出周日、少掉周一
+  const thisMon = now.subtract((now.day() + 6) % 7, 'day').startOf('day');
+  if (!takeDate(['今晚', '今天', '今日', '今早'], now)) {
+    if (!takeDate(['明天', '明日'], now.add(1, 'day'))) {
+      if (!takeDate(['后天'], now.add(2, 'day'))) {
+        if (!takeDate(['昨天', '昨晚'], now.subtract(1, 'day'))) {
+          if (!takeDate(['这周', '本周', '这一周'], thisMon, thisMon.add(6, 'day'))) {
+            if (!takeDate(['下周'], thisMon.add(7, 'day'), thisMon.add(13, 'day'))) {
+              takeDate(['上周'], thisMon.subtract(7, 'day'), thisMon.subtract(1, 'day'));
+            }
+          }
+        }
+      }
+    }
+  }
+
+  const kindWords: Array<[string[], EventKind]> = [
+    [['截止', 'ddl', 'DDL', 'due', '要交'], 'deadline'],
+    [['考试', '测验', '期末'], 'exam'],
+    [['上课', '课程'], 'class'],
+    [['开会', '组会', '面试', '体检'], 'arrangement'],
+  ];
+  for (const [words, kind] of kindWords) {
+    for (const w of words) {
+      if (rest.includes(w)) {
+        rest = rest.replace(w, ' ');
+        if (!kinds.includes(kind)) kinds.push(kind);
+        break;
+      }
+    }
+  }
+
+  const keywords = Array.from(
+    new Set(
+      rest
+        .split(/[\s，。、？！,.?!;；:：()（）]+/)
+        .map((w) => w.trim().toLowerCase())
+        .filter((w) => w.length > 0 && w.length <= 8),
+    ),
+  );
+
+  const mode: SearchMode = keywords.length > 0 && !from && !to && kinds.length === 0 ? 'find' : 'browse';
+
+  // 有关键词也有条件时，仍然先按条件筛、再用关键词收窄（视为 find）
+  return {
+    mode: keywords.length > 0 ? 'find' : mode,
+    keywords,
+    from,
+    to,
+    kinds,
+  };
+}

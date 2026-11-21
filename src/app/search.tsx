@@ -18,7 +18,14 @@ import EventDetail from '../components/EventDetail';
 import SearchHint from '../components/SearchHint';
 import { AIError, createProvider } from '../lib/ai/provider';
 import { useSafeBack } from '../lib/navigation';
-import { matchKeyword, parseSearchQuery, pickByModel, runSearch, type SearchQuery } from '../lib/search';
+import {
+  matchKeyword,
+  parseSearchQuery,
+  parseTypedQuery,
+  pickByModel,
+  runSearch,
+  type SearchQuery,
+} from '../lib/search';
 import { useVoice } from '../lib/voice';
 import { deriveCapability, useAppStore } from '../store/events';
 import { colors, radius, spacing, typography } from '../theme/tokens';
@@ -66,7 +73,8 @@ export default function SearchScreen() {
       return byQuery.filter((e) => matchKeyword(e, typed));
     }
     if (!typed) return [];
-    return runSearch(events, { mode: 'find', keywords: [typed], kinds: [] });
+    // 打字：先把「今天/今晚/截止」这类词解析成条件，剩下的才当关键词
+    return runSearch(events, parseTypedQuery(typed));
   }, [events, text, query]);
 
   /** 第二步产出的结果优先；否则用本地结果 */
