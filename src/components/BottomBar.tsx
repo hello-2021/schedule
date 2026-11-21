@@ -34,6 +34,9 @@ interface Props {
   onDelete: () => void;
   /** 打开搜索页 */
   onSearch: () => void;
+  /** 周 / 列表 切换 */
+  view: 'week' | 'list';
+  onToggleView: () => void;
   /** 多选时全选当前这一页的日程 */
   onSelectAll: () => void;
   allSelected: boolean;
@@ -103,6 +106,8 @@ function BottomBar({
   onSelect,
   onDelete,
   onSearch,
+  view,
+  onToggleView,
   onSelectAll,
   allSelected,
   onBackToNow,
@@ -142,6 +147,15 @@ function BottomBar({
         <Animated.View layout={layout} style={[styles.slot, styles.slotDivider]}>
           <Cell label="搜索" onPress={voiceActive ? noop : onSearch}>
             <View style={styles.searchRing} />
+          </Cell>
+        </Animated.View>
+
+        <Animated.View layout={layout} style={[styles.slot, styles.slotDivider]}>
+          <Cell
+            label={view === 'week' ? '列表' : '周'}
+            onPress={voiceActive ? noop : onToggleView}
+          >
+            <Text style={styles.viewGlyph}>{view === 'week' ? '☰' : '▤'}</Text>
           </Cell>
         </Animated.View>
 
@@ -316,6 +330,7 @@ const styles = StyleSheet.create({
   cellLabelDanger: { color: colors.danger },
 
   /* 搜索：一个空心圆环，和「选择」的方框区分开 */
+  viewGlyph: { fontSize: 12, lineHeight: 14, color: colors.onSurface2 },
   searchRing: {
     width: 12,
     height: 12,

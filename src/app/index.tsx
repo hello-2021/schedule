@@ -25,6 +25,7 @@ import EventEdit from '../components/EventEdit';
 import OverlapSheet from '../components/OverlapSheet';
 import ResultSheet from '../components/ResultSheet';
 import VoiceBar from '../components/VoiceBar';
+import ListView from '../components/ListView';
 import WeekGrid from '../components/WeekGrid';
 import { AIError, createProvider } from '../lib/ai/provider';
 import type { Draft } from '../lib/fallback';
@@ -156,6 +157,31 @@ export default function HomeScreen() {
   );
   const isThisWeek = weekOffset === 0;
   const byDate = useMemo(() => selectByDate(events), [events]);
+
+  /**
+   * 周 / 列表 切换。
+   *
+   * 这一版先做交叉淡入（120ms 出 / 180ms 入），把两个视图与数据打通；
+   * 下一版再加「每个日程块从列宽矩形飞到列表行」的几何插值层，
+   * 避免为了动画先写一堆测量代码、把数据流搅乱。
+   */
+  const [view, setView] = useState<'week' | 'list'>('week');
+  const viewFade = useRef(new Animated.Value(1)).current;
+
+  const toggleView = useCallback(() => {
+    Animated.timing(viewFade, {
+      toValue: 0,
+      duration: 120,
+      useNativeDriver: Platform.OS !== 'web',
+    }).start(() => {
+      setView((v) => (v === 'week' ? 'list' : 'week'));
+      Animated.timing(viewFade, {
+        toValue: 1,
+        duration: 180,
+        useNativeDriver: Platform.OS !== 'web',
+      }).start();
+    });
+  }, [viewFade]);
 
   /* ---------------- 首次提示 ---------------- */
   const [toastOpen, setToastOpen] = useState(false);
@@ -557,17 +583,30 @@ export default function HomeScreen() {
   return (
     <View style={styles.root}>
       <View style={[styles.gridArea, { paddingTop: insets.top, paddingBottom: bottomBarH }]}>
-        <WeekGrid
-          weeks={weeks}
-          events={byDate}
-          isThisWeek={isThisWeek}
-          onSwipeWeek={swipeWeek}
-          onPressEvent={(e) => setSelected(e)}
-          onPressOverlap={setOverlapList}
-          selectMode={selectMode}
-          selectedIds={selectedIds}
-          onToggleSelect={toggleSelect}
-        />
+        <Animated.View style={{ flex: 1, opacity: viewFade }}>
+          {view === 'week' ? (
+            <WeekGrid
+              weeks={weeks}
+              events={byDate}
+              isThisWeek={isThisWeek}
+              onSwipeWeek={swipeWeek}
+              onPressEvent={(e) => setSelected(e)}
+              onPressOverlap={setOverlapList}
+              selectMode={selectMode}
+              selectedIds={selectedIds}
+              onToggleSelect={toggleSelect}
+            />
+          ) : (
+            <ListView
+              dates={weeks[1]?.dates ?? []}
+              events={byDate}
+              onPressEvent={(e) => setSelected(e)}
+              onPressDeadlines={setOverlapList}
+              bottomInset={bottomBarH}
+              topInset={0}
+            />
+          )}
+        </Animated.View>
       </View>
 
       {/* 提示条压在周表头下面，不再盖住「第 N 周」和日期 */}
@@ -634,6 +673,8 @@ export default function HomeScreen() {
         }}
         onDelete={askDeleteSelected}
         onSearch={() => router.push('/search')}
+        view={view}
+        onToggleView={toggleView}
         onSelectAll={toggleSelectAllThisWeek}
         allSelected={allThisWeekSelected}
         onBackToNow={() => setWeekOffset(0)}
