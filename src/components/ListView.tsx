@@ -1,5 +1,5 @@
 import dayjs from 'dayjs';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState, type ReactElement } from 'react';
 import {
   Animated,
   Easing,
@@ -85,7 +85,7 @@ function DetailCard({
   useEffect(() => {
     Animated.timing(anim, {
       toValue: open ? 1 : 0,
-      duration: open ? 200 : 120,
+      duration: open ? 160 : 100,
       easing: Easing.bezier(0.32, 0.72, 0.24, 1),
       useNativeDriver: Platform.OS !== 'web',
     }).start();
@@ -189,6 +189,20 @@ const ListView = memo(function ListView({
   const offsets = useRef<Record<string, number>>({});
   const lastTop = useRef<string | null>(null);
 
+  /**
+   * 每天的元素缓存。
+   *
+   * 展开某一天时整个 ListView 都会重渲染（openId 在父层），
+   * 一年 365 天全部重建 JSX 就是「卡一下、动画还慢半拍」的来源。
+   * 没变化的那天直接复用同一个元素对象，React 会跳过那棵子树。
+   */
+  const dayCache = useRef(
+    new Map<
+      string,
+      { list: ScheduleEvent[] | undefined; openId: string | null; el: ReactElement }
+    >(),
+  );
+
   useEffect(() => {
     if (!focusDate) {
       setReady(true);
@@ -245,8 +259,15 @@ const ListView = memo(function ListView({
         const deadlines = raw.filter((e) => !e.startTime);
         const deadlineKey = `deadline-${date}`;
         const openDeadline = openId === deadlineKey;
+        const dayOpen = openDeadline
+          ? deadlineKey
+          : openId && raw.some((x) => x.id === openId)
+            ? openId
+            : null;
+        const cached = dayCache.current.get(date);
+        if (cached && cached.list === raw && cached.openId === dayOpen) return cached.el;
 
-        return (
+        const el = (
           <View
             key={date}
             style={styles.day}
@@ -359,6 +380,8 @@ const ListView = memo(function ListView({
             ) : null}
           </View>
         );
+        dayCache.current.set(date, { list: raw, openId: dayOpen, el });
+        return el;
       })}
     </ScrollView>
     </Animated.View>
