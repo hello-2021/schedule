@@ -203,27 +203,17 @@ export default function HomeScreen() {
    * 列表 → 周：按列表视口顶部那一天所在的周。
    */
   const toggleView = useCallback(() => {
-    Animated.timing(viewFade, {
-      toValue: 0,
-      duration: VIEW_FADE_OUT,
-      useNativeDriver: Platform.OS !== 'web',
-    }).start(() => {
-      if (view === 'week') {
-        setListFocusDate(weekOffset === 0 ? dayjs().format('YYYY-MM-DD') : weeks[1].dates[0]);
-        setView('list');
-      } else {
-        const topDate = listTopDate ?? dayjs().format('YYYY-MM-DD');
-        const diff = mondayOf(dayjs(topDate)).diff(mondayOf(dayjs()), 'week');
-        setWeekOffset(diff);
-        setView('week');
-      }
-      Animated.timing(viewFade, {
-        toValue: 1,
-        duration: VIEW_FADE_IN,
-        useNativeDriver: Platform.OS !== 'web',
-      }).start();
-    });
-  }, [viewFade, view, weekOffset, weeks, listTopDate]);
+    if (view === 'week') {
+      // 周 → 列表：不做交叉淡入（那是双重动画，会闪）。列表自己负责亮起来。
+      setListFocusDate(weekOffset === 0 ? dayjs().format('YYYY-MM-DD') : weeks[1].dates[0]);
+      setView('list');
+    } else {
+      const topDate = listTopDate ?? dayjs().format('YYYY-MM-DD');
+      const diff = mondayOf(dayjs(topDate)).diff(mondayOf(dayjs()), 'week');
+      setWeekOffset(diff);
+      setView('week');
+    }
+  }, [view, weekOffset, weeks, listTopDate]);
 
   /* ---------------- 首次提示 ---------------- */
   const [toastOpen, setToastOpen] = useState(false);
@@ -625,7 +615,7 @@ export default function HomeScreen() {
   return (
     <View style={styles.root}>
       <View style={[styles.gridArea, { paddingTop: insets.top, paddingBottom: bottomBarH }]}>
-        <Animated.View style={{ flex: 1, opacity: viewFade }}>
+        <View style={{ flex: 1 }}>
           {view === 'week' ? (
             <WeekGrid
               weeks={weeks}
@@ -659,7 +649,7 @@ export default function HomeScreen() {
               topInset={0}
             />
           )}
-        </Animated.View>
+        </View>
       </View>
 
       {/* 提示条压在周表头下面，不再盖住「第 N 周」和日期 */}

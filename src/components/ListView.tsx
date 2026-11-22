@@ -186,6 +186,8 @@ const ListView = memo(function ListView({
 
   // RN 0.88 的 ScrollView ref 类型是函数组件包装，这里只用 scrollTo，收窄成一个最小接口
   const scrollRef = useRef<{ scrollTo?: (o: { y: number; animated?: boolean }) => void } | null>(null);
+  /** 就绪后自己淡入；父层不再叠一层淡入，避免双重动画 */
+  const reveal = useRef(new Animated.Value(0)).current;
   /** 每一天标题在内容里的 y 偏移：用 onLayout 收，切换时据此滚动 */
   const offsets = useRef<Record<string, number>>({});
   const lastTop = useRef<string | null>(null);
@@ -200,6 +202,16 @@ const ListView = memo(function ListView({
     return () => clearTimeout(guard);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusDate]);
+
+  useEffect(() => {
+    if (!ready) return;
+    Animated.timing(reveal, {
+      toValue: 1,
+      duration: 160,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  }, [ready, reveal]);
 
   const handleScroll = (y: number) => {
     // 定位动画期间不要把中间状态写回上层，否则切回周视图会落到错误的周
@@ -218,9 +230,10 @@ const ListView = memo(function ListView({
   };
 
   return (
+    <Animated.View style={{ flex: 1, opacity: reveal }}>
     <ScrollView
       ref={scrollRef as never}
-      style={[styles.root, { opacity: ready ? 1 : 0 }]}
+      style={styles.root}
       contentContainerStyle={{
         paddingTop: topInset,
         paddingBottom: bottomInset + insets.bottom + 24,
@@ -351,6 +364,7 @@ const ListView = memo(function ListView({
         );
       })}
     </ScrollView>
+    </Animated.View>
   );
 });
 
