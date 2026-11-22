@@ -158,6 +158,14 @@ const ListView = memo(function ListView({
 }: Props) {
   const insets = useSafeAreaInsets();
   const [openId, setOpenId] = useState<string | null>(null);
+  /**
+   * 定位完成前不显示列表。
+   *
+   * ScrollView 第一次渲染总是从顶部开始，offset 要等布局完成才知道；
+   * 如果直接显示，用户会先看到顶部、再"跳"到今天 —— 就是切换时的那个闪/跳。
+   * 所以先透明，等滚到位再显出来。
+   */
+  const [ready, setReady] = useState(false);
 
   // RN 0.88 的 ScrollView ref 类型是函数组件包装，这里只用 scrollTo，收窄成一个最小接口
   const scrollRef = useRef<{ scrollTo?: (o: { y: number; animated?: boolean }) => void } | null>(null);
@@ -173,16 +181,27 @@ const ListView = memo(function ListView({
 
   // 切入列表：等布局完成后再滚，否则拿不到 offset
   useEffect(() => {
-    if (!focusDate) return;
+    if (!focusDate) {
+      setReady(true);
+      return;
+    }
     const t = setTimeout(() => {
       scrollToDate(focusDate);
       lastTop.current = focusDate;
-    }, 60);
-    return () => clearTimeout(t);
+      setReady(true);
+    }, 80);
+    // 兜底：布局迟迟没来（比如那一天在很远处），也别一直空着
+    const guard = setTimeout(() => setReady(true), 400);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(guard);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusDate]);
 
   const handleScroll = (y: number) => {
+    // 定位动画期间不要把中间状态写回上层，否则切回周视图会落到错误的周
+    if (!ready) return;
     let top: string | null = null;
     for (const date of dates) {
       const o = offsets.current[date];
@@ -199,7 +218,7 @@ const ListView = memo(function ListView({
   return (
     <ScrollView
       ref={scrollRef as never}
-      style={styles.root}
+      style={[styles.root, { opacity: ready ? 1 : 0 }]}
       contentContainerStyle={{
         paddingTop: topInset,
         paddingBottom: bottomInset + insets.bottom + 24,
@@ -212,6 +231,8 @@ const ListView = memo(function ListView({
         const raw = events[date] ?? [];
         const timed = raw.filter((e) => !!e.startTime).sort(byStart);
         const deadlines = raw.filter((e) => !e.startTime);
+        const deadlineKey = `deadline-${date}`;
+        const openDeadline = openId === deadlineKey;
 
         return (
           <View
@@ -285,24 +306,42 @@ const ListView = memo(function ListView({
             })}
 
             {deadlines.length > 0 ? (
-              <Pressable
-                onPress={() => onPressDeadlines(deadlines)}
-                style={({ pressed }) => [styles.deadlineRow, pressed && { opacity: 0.6 }]}
-              >
-                <View style={styles.timeCol}>
-                  <Text style={styles.timeEnd}>截止</Text>
-                </View>
-                <View style={styles.body}>
-                  <View style={styles.titleRow}>
-                    <View style={[styles.dot, { borderColor: colorOf(deadlines[0]).fg }]} />
-                    <Text style={styles.deadlineText} numberOfLines={1}>
-                      {deadlines.length === 1
-                        ? deadlines[0].title
-                        : `${deadlines.length} 条截止事项`}
-                    </Text>
+              <View>
+                <Pressable
+                  onPress={() => setOpenId(openDeadline ? null : deadlineKey)}
+                  style={({ pressed }) => [styles.deadlineRow, pressed && { opacity: 0.6 }]}
+                >
+                  <View style={styles.timeCol}>
+                    <Text style={styles.timeEnd}>截止</Text>
                   </View>
-                </View>
-              </Pressable>
+                  <View style={[styles.body, !openDeadline && styles.bodyLine]}>
+                    <View style={styles.titleRow}>
+                      <View
+                        style={[
+                          styles.dot,
+                          {
+                            borderColor: colorOf(deadlines[0]).fg,
+                            backgroundColor: openDeadline ? colorOf(deadlines[0]).fg : 'transparent',
+                          },
+                        ]}
+                      />
+                      <Text style={styles.deadlineText} numberOfLines={1}>
+                        {deadlines.length === 1
+                          ? deadlines[0].title
+                          : `${deadlines.length} 条截止事项`}
+                      </Text>
+                    </View>
+                  </View>
+                </Pressable>
+
+                {/* 截止也走行内展开，不再弹层：逐条列出，点单条时才给操作 */}
+                <DetailCard
+                  members={deadlines}
+                  open={openDeadline}
+                  onEdit={onPressEdit}
+                  onDelete={onPressDelete}
+                />
+              </View>
             ) : null}
           </View>
         );
