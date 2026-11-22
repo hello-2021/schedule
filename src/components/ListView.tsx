@@ -163,6 +163,14 @@ const ListView = memo(function ListView({
    * 所以先透明，等滚到位再显出来。
    */
   const [ready, setReady] = useState(false);
+  /**
+   * 渲染窗口：全年只挂载 focusDate 起的一段，两端按需自动扩窗。
+   * 往前补时用内容高度差回填滚动位置，用户看不到跳变，也不需要按钮。
+   */
+  const [win, setWin] = useState({ start: 0, end: 0 });
+  const contentH = useRef(0);
+  const lastOffset = useRef(0);
+  const pendingPrep = useRef<{ prevH: number; prevY: number } | null>(null);
   const didFocus = useRef(false);
 
   /**
@@ -215,6 +223,12 @@ const ListView = memo(function ListView({
   }, [focusDate]);
 
   useEffect(() => {
+    const idx = Math.max(0, focusDate ? dates.indexOf(focusDate) : 0);
+    setWin({ start: idx, end: Math.min(dates.length, idx + 120) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusDate, dates.length]);
+
+  useEffect(() => {
     if (!ready) return;
     Animated.timing(reveal, {
       toValue: 1,
@@ -227,6 +241,16 @@ const ListView = memo(function ListView({
   const handleScroll = (y: number) => {
     // 定位动画期间不要把中间状态写回上层，否则切回周视图会落到错误的周
     if (!ready) return;
+    lastOffset.current = y;
+    // 接近顶部：往前补 60 天
+    if (win.start > 0 && y < 500 && !pendingPrep.current) {
+      pendingPrep.current = { prevH: contentH.current, prevY: y };
+      setWin((w) => ({ start: Math.max(0, w.start - 60), end: w.end }));
+    }
+    // 接近底部：往后补 60 天
+    if (win.end < dates.length && y > (offsets.current[dates[win.end - 1]] ?? 0) - 1200) {
+      setWin((w) => ({ ...w, end: Math.min(dates.length, w.end + 60) }));
+    }
     let top: string | null = null;
     for (const date of dates) {
       const o = offsets.current[date];
@@ -252,8 +276,19 @@ const ListView = memo(function ListView({
       showsVerticalScrollIndicator={false}
       scrollEventThrottle={32}
       onScroll={(e) => handleScroll(e.nativeEvent.contentOffset.y)}
+      onContentSizeChange={(_w, h) => {
+        const pending = pendingPrep.current;
+        contentH.current = h;
+        if (!pending) return;
+        pendingPrep.current = null;
+        // 往前插入会把内容整体下移，按高度差补回滚动位置
+        const delta = h - pending.prevH;
+        if (delta > 0) {
+          scrollRef.current?.scrollTo?.({ y: pending.prevY + delta, animated: false });
+        }
+      }}
     >
-      {dates.map((date) => {
+      {dates.slice(win.start, win.end).map((date) => {
         const raw = events[date] ?? [];
         const timed = raw.filter((e) => !!e.startTime).sort(byStart);
         const deadlines = raw.filter((e) => !e.startTime);
