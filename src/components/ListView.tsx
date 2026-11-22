@@ -116,28 +116,25 @@ function DetailCard({
                 原话：{event.sourceText}
               </Text>
             ) : null}
-            {members.length === 1 ? (
-              <View style={styles.acts}>
-                <Pressable
-                  onPress={() => onEdit(event)}
-                  style={({ pressed }) => [styles.act, styles.actPrimary, pressed && { opacity: 0.85 }]}
-                >
-                  <Text style={[styles.actText, styles.actTextPrimary]}>编辑</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => onDelete(event)}
-                  style={({ pressed }) => [styles.act, pressed && { opacity: 0.7 }]}
-                >
-                  <Text style={[styles.actText, styles.actTextDanger]}>删除</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => {}}
-                  style={({ pressed }) => [styles.act, pressed && { opacity: 0.7 }]}
-                >
-                  <Text style={styles.actText}>查看原话</Text>
-                </Pressable>
-              </View>
-            ) : null}
+            {/* 每条成员都带自己的编辑/删除：重叠或截止合并后也能逐条操作 */}
+            <View style={styles.acts}>
+              <Pressable
+                onPress={() => onEdit(event)}
+                style={({ pressed }) => [
+                  styles.act,
+                  styles.actPrimary,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Text style={[styles.actText, styles.actTextPrimary]}>编辑</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => onDelete(event)}
+                style={({ pressed }) => [styles.act, pressed && { opacity: 0.7 }]}
+              >
+                <Text style={[styles.actText, styles.actTextDanger]}>删除</Text>
+              </Pressable>
+            </View>
           </View>
         ))}
       </View>
