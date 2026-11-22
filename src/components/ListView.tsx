@@ -1,5 +1,6 @@
 import dayjs from 'dayjs';
 import { memo, useEffect, useRef, useState, type ReactElement } from 'react';
+import { weekNumber, weekOfYear } from '../lib/date';
 import {
   Animated,
   Easing,
@@ -41,6 +42,8 @@ interface Props {
   focusDate?: string | null;
   /** 视口顶部那一天变了：用来在切回周视图时定位到对应周 */
   onTopDateChange?: (date: string) => void;
+  /** 开学第一周周一，用于算第 N 周 */
+  semesterStart: string;
 }
 
 const WEEKDAY = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
@@ -150,6 +153,7 @@ const ListView = memo(function ListView({
   onPressDeadlines,
   bottomInset,
   topInset,
+  semesterStart,
   focusDate,
   onTopDateChange,
 }: Props) {
@@ -224,7 +228,9 @@ const ListView = memo(function ListView({
 
   useEffect(() => {
     const idx = Math.max(0, focusDate ? dates.indexOf(focusDate) : 0);
-    setWin({ start: idx, end: Math.min(dates.length, idx + 120) });
+    // 上方留 30 天缓冲：进来就是今天在顶部，但往上滑也有内容，不会立刻撞到边界
+    const start = Math.max(0, idx - 30);
+    setWin({ start, end: Math.min(dates.length, idx + 120) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusDate, dates.length]);
 
@@ -243,7 +249,8 @@ const ListView = memo(function ListView({
     if (!ready) return;
     lastOffset.current = y;
     // 接近顶部：往前补 60 天
-    if (win.start > 0 && y < 500 && !pendingPrep.current) {
+    // 注意：y 很小时也要判断「是不是刚进来」，否则会在顶部立刻触发一次瞬移
+    if (win.start > 0 && y < 200 && y > 0 && !pendingPrep.current) {
       pendingPrep.current = { prevH: contentH.current, prevY: y };
       setWin((w) => ({ start: Math.max(0, w.start - 60), end: w.end }));
     }
@@ -290,6 +297,11 @@ const ListView = memo(function ListView({
     >
       {dates.slice(win.start, win.end).map((date) => {
         const raw = events[date] ?? [];
+        // 每周的第一天（周一）或当前渲染窗口的第一天，插一个大标题
+        const showWeek = dayjs(date).day() === 1 || date === dates[win.start];
+        const weekMon = dayjs(date).subtract((dayjs(date).day() + 6) % 7, 'day');
+        const weekLabel = `第 ${weekNumber(semesterStart, date) ?? weekOfYear(dayjs(date))} 周`;
+        const weekRange = `${weekMon.format('MM/DD')} – ${weekMon.add(6, 'day').format('MM/DD')}`;
         const timed = raw.filter((e) => !!e.startTime).sort(byStart);
         const deadlines = raw.filter((e) => !e.startTime);
         const deadlineKey = `deadline-${date}`;
@@ -312,6 +324,13 @@ const ListView = memo(function ListView({
               if (focusDate === date) tryFocus(date, y);
             }}
           >
+            {showWeek ? (
+              <View style={styles.weekHead}>
+                <Text style={styles.weekTitle}>{weekLabel}</Text>
+                <Text style={styles.weekRange}>{weekRange}</Text>
+              </View>
+            ) : null}
+
             {(() => {
               const isToday = date === dayjs().format('YYYY-MM-DD');
               return (
@@ -428,6 +447,16 @@ export default ListView;
 const styles = StyleSheet.create({
   root: { flex: 1 },
   day: { paddingTop: 14 },
+  weekHead: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 4,
+  },
+  weekTitle: { fontSize: 21, fontWeight: '700', color: colors.onSurface, letterSpacing: -0.3 },
+  weekRange: { fontSize: 10.5, color: colors.onSurface2, fontVariant: ['tabular-nums'] },
   dayHead: {
     flexDirection: 'row',
     alignItems: 'baseline',

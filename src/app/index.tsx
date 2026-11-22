@@ -647,6 +647,7 @@ export default function HomeScreen() {
               onPressDeadlines={setOverlapList}
               bottomInset={bottomBarH}
               topInset={0}
+              semesterStart={settings.semesterStart}
             />
           )}
         </View>
