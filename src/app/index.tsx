@@ -159,24 +159,21 @@ export default function HomeScreen() {
   const byDate = useMemo(() => selectByDate(events), [events]);
 
   /**
-   * 列表要连贯显示所有周，但一次渲染几百天会卡。
-   * 这里只生成「有日程的那段区间 + 前后缓冲」，没有日程的周也会显示（方便翻页时的连续性）。
+   * 列表的日期序列。
+   *
+   * 不做"学期制"——这个日程表应该全年可用，所以默认覆盖**整年**：
+   * 从有日程的年份 / 今年的 1 月 1 日，到最晚日程年份 / 今年的 12 月 31 日。
+   * 一次渲染 365 天左右的空壳是可行的（每天只有一个标题 + 一行提示），
+   * 不追求无限滚动，是为了保证"任何时候打开，年初到年末都在"。
    */
   const listDates = useMemo(() => {
     const today = dayjs();
-    const all = events.map((e) => e.date).sort();
-    const first = all.length > 0 ? dayjs(all[0]) : today;
-    const last = all.length > 0 ? dayjs(all[all.length - 1]) : today;
-    let start = mondayOf(first).subtract(7, 'day');
-    let end = mondayOf(last).add(13, 'day');
-    // 至少覆盖「今天所在周前后各两周」
-    const minStart = mondayOf(today).subtract(14, 'day');
-    const minEnd = mondayOf(today).add(28, 'day');
-    if (start.isAfter(minStart)) start = minStart;
-    if (end.isBefore(minEnd)) end = minEnd;
-
+    const years = [today.year(), ...events.map((e) => dayjs(e.date).year())];
+    const startYear = Math.min(...years);
+    const endYear = Math.max(...years);
     const out: string[] = [];
-    let cur = start;
+    let cur = dayjs(`${startYear}-01-01`);
+    const end = dayjs(`${endYear}-12-31`);
     while (cur.isBefore(end) || cur.isSame(end, 'day')) {
       out.push(cur.format('YYYY-MM-DD'));
       cur = cur.add(1, 'day');

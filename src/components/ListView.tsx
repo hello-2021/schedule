@@ -166,6 +166,23 @@ const ListView = memo(function ListView({
    * 所以先透明，等滚到位再显出来。
    */
   const [ready, setReady] = useState(false);
+  const didFocus = useRef(false);
+
+  /**
+   * 定位：等目标那一天的 onLayout 到了再滚。
+   *
+   * 用定时器猜时机是不行的 —— 布局慢一点就滚了个空，然后兜底把列表显示出来，
+   * 看上去就是"落在最上方 + 闪一下"。这里改成布局事件驱动，滚完再显示。
+   */
+  const tryFocus = (date: string, y: number) => {
+    if (didFocus.current) return;
+    didFocus.current = true;
+    const top = Math.max(0, y - topInset);
+    scrollRef.current?.scrollTo?.({ y: top, animated: false });
+    lastTop.current = date;
+    // 滚完再放一帧，确保内容已经在新位置，避免"先显示旧位置"
+    requestAnimationFrame(() => setReady(true));
+  };
 
   // RN 0.88 的 ScrollView ref 类型是函数组件包装，这里只用 scrollTo，收窄成一个最小接口
   const scrollRef = useRef<{ scrollTo?: (o: { y: number; animated?: boolean }) => void } | null>(null);
@@ -173,29 +190,14 @@ const ListView = memo(function ListView({
   const offsets = useRef<Record<string, number>>({});
   const lastTop = useRef<string | null>(null);
 
-  const scrollToDate = (date: string, animated = false) => {
-    const y = offsets.current[date];
-    if (y === undefined) return;
-    scrollRef.current?.scrollTo?.({ y: Math.max(0, y - topInset), animated });
-  };
-
-  // 切入列表：等布局完成后再滚，否则拿不到 offset
   useEffect(() => {
     if (!focusDate) {
       setReady(true);
       return;
     }
-    const t = setTimeout(() => {
-      scrollToDate(focusDate);
-      lastTop.current = focusDate;
-      setReady(true);
-    }, 80);
-    // 兜底：布局迟迟没来（比如那一天在很远处），也别一直空着
-    const guard = setTimeout(() => setReady(true), 400);
-    return () => {
-      clearTimeout(t);
-      clearTimeout(guard);
-    };
+    // 兜底：万一那一年的布局事件都没等到，1 秒后也要显示，不能一直空白
+    const guard = setTimeout(() => setReady(true), 1000);
+    return () => clearTimeout(guard);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusDate]);
 
@@ -239,7 +241,9 @@ const ListView = memo(function ListView({
             key={date}
             style={styles.day}
             onLayout={(e) => {
-              offsets.current[date] = e.nativeEvent.layout.y;
+              const y = e.nativeEvent.layout.y;
+              offsets.current[date] = y;
+              if (focusDate === date) tryFocus(date, y);
             }}
           >
             {(() => {
