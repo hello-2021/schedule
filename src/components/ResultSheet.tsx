@@ -23,6 +23,8 @@ interface Props {
   onConfirm: (kept: Draft[]) => void;
   /** 单条删除 */
   onRemove: (index: number) => void;
+  /** 单条编辑：先改再确认 */
+  onEdit: (index: number) => void;
 }
 
 const DOT: Record<string, string> = {
@@ -38,7 +40,7 @@ const DOT: Record<string, string> = {
  * 结果确认面板。
  * 只做三件事：看、删、确认。编辑放到下一版（点卡片进详情）。
  */
-export default function ResultSheet({ visible, drafts, onClose, onConfirm, onRemove }: Props) {
+export default function ResultSheet({ visible, drafts, onClose, onConfirm, onRemove, onEdit }: Props) {
   const insets = useSafeAreaInsets();
   const slide = useRef(new Animated.Value(0)).current;
   /** 退场播完再卸载 */
@@ -91,6 +93,13 @@ export default function ResultSheet({ visible, drafts, onClose, onConfirm, onRem
                   {d.title}
                 </Text>
                 <Text style={styles.conf}>{Math.round(d.confidence * 100)}%</Text>
+                <Pressable
+                  onPress={() => onEdit(i)}
+                  hitSlop={8}
+                  style={({ pressed }) => [styles.del, pressed && { opacity: 0.5 }]}
+                >
+                  <Text style={styles.delIcon}>编辑</Text>
+                </Pressable>
                 <Pressable
                   onPress={() => onRemove(i)}
                   hitSlop={8}

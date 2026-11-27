@@ -204,6 +204,34 @@ ${OUTPUT_SCHEMA}
 9. sourceText 必须原样截取，不要改写。`.trim();
 }
 
+/**
+ * 语音/文字的一轮：先判断意图（新建 / 修改 / 删除），再给出对应字段。
+ *
+ * 复用解析提示词的全部规则（课名规范、绝对日期、24 小时制），
+ * 只在末尾追加三个字段，避免两份提示词各自漂移。
+ */
+export function buildTurnSystem(ctx: ParseContext): string {
+  return `${buildParseSystem(ctx)}
+
+## 额外任务：先判断这句话要「新建 / 修改 / 删除」
+在同一个 JSON 对象里再加三个字段：
+{
+  "intent": "create" | "edit" | "delete",
+  "target": { "keywords": ["..."], "date": "YYYY-MM-DD 或空", "startTime": "HH:mm 或空" },
+  "changes": { "title": "...", "date": "...", "startTime": "...", "endTime": "...", "location": "...", "kind": "..." }
+}
+
+规则：
+1. 只是描述一件新事情 → intent 填 "create"，events 照旧填。
+2. 要改已有的某件事（「把周五的组会改到周六」「换个地点」）→ "edit"：
+   target 用来定位原事件（关键词 + 原日期 + 原时间，能填就填），
+   changes 只填**要改的字段**，events 给空数组。
+3. 要删掉某件事（「删掉」「取消」「去掉」）→ "delete"：
+   只填 target，events 与 changes 都留空。
+4. 定位信息越具体越好：说「周五的组会」就给 keywords:["组会"] 和周五对应日期。
+5. 拿不准是新建还是修改时，选 "create"。`.trim();
+}
+
 /** 图片 → 事件的 system prompt */
 export function buildVisionSystem(ctx: ParseContext): string {
   const glossary = buildGlossary(ctx.courses);

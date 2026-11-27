@@ -21,6 +21,7 @@ import AddCard, { type DraftEvent } from '../components/AddCard';
 import BottomBar from '../components/BottomBar';
 import ConfirmModal from '../components/ConfirmModal';
 import EventDetail from '../components/EventDetail';
+import ActionConfirm from '../components/ActionConfirm';
 import EventEdit from '../components/EventEdit';
 import OverlapSheet from '../components/OverlapSheet';
 import ResultSheet from '../components/ResultSheet';
@@ -29,7 +30,8 @@ import ListView from '../components/ListView';
 import WeekGrid from '../components/WeekGrid';
 import { AIError, createProvider } from '../lib/ai/provider';
 import type { Draft } from '../lib/fallback';
-import { parseImage, parseText } from '../lib/parse';
+import { parseImage } from '../lib/parse';
+import { parseTurn, resolveTarget, type TurnChanges } from '../lib/actions';
 import { mondayOf, weekDates, weekNumber, weekOfYear } from '../lib/date';
 import { useVoice } from '../lib/voice';
 import { describeConflicts, findConflicts } from '../lib/conflict';
@@ -135,6 +137,14 @@ export default function HomeScreen() {
   const [selected, setSelected] = useState<ScheduleEvent | null>(null);
   /* 编辑中的事件 */
   const [editing, setEditing] = useState<ScheduleEvent | null>(null);
+  /** 语音/文字要求修改或删除时的待确认动作 */
+  const [pendingAction, setPendingAction] = useState<{
+    intent: 'edit' | 'delete';
+    event: ScheduleEvent;
+    changes: TurnChanges;
+  } | null>(null);
+  /** 正在改的草稿下标（结果确认面板里点编辑） */
+  const [editingDraft, setEditingDraft] = useState<number | null>(null);
   /* 完全重叠的日程：网格里只画一格，点开列全部 */
   const [overlapList, setOverlapList] = useState<ScheduleEvent[]>([]);
 
@@ -443,12 +453,36 @@ export default function HomeScreen() {
   };
 
   /* ---------------- 一句话 ---------------- */
+  /**
+   * 一句话 / 语音的统一入口。
+   *
+   * 先判断用户是要新建、修改还是删除已有日程；
+   * 修改与删除都只弹确认卡片，确认后才落库。
+   */
+  const applyTurn = async (text: string) => {
+    const turn = await parseTurn(text, aiConfig, settings.courses, profile?.summary);
+    if (turn.intent === 'create') {
+      if (turn.drafts.length === 0) {
+        throw new AIError('没听出要记什么，说具体点试试', 'bad-response');
+      }
+      setDrafts(turn.drafts);
+      setShowResult(true);
+      return;
+    }
+    const target = resolveTarget(events, turn.target);
+    if (!target) {
+      throw new AIError(
+        turn.intent === 'delete' ? '没找到要删的那条，说具体点试试' : '没找到要改的那条，说具体点试试',
+        'bad-response',
+      );
+    }
+    setPendingAction({ intent: turn.intent, event: target, changes: turn.changes });
+  };
+
   const submitSentence = async (text: string) => {
     setBusy(true);
     try {
-      const ds = await parseText(text, aiConfig, settings.courses, profile?.summary);
-      setDrafts(ds);
-      setShowResult(true);
+      await applyTurn(text);
     } catch (e) {
       handleError(e);
     } finally {
@@ -523,17 +557,13 @@ export default function HomeScreen() {
       const t1 = Date.now();
       if (!text.trim()) throw new AIError('没听清，再说一次', 'bad-response');
 
-      const ds = await parseText(text, aiConfig, settings.courses, profile?.summary);
+      await applyTurn(text);
       const t2 = Date.now();
       // 语音链路是两个串行请求：先 ASR 出文字，再让模型抽事件。
       // 慢的时候先看这两段各花多久，别猜。
       if (__DEV__) {
-        console.log(
-          `[voice] 录音 ${(rec.durationMs / 1000).toFixed(1)}s → ASR ${t1 - t0}ms → 解析 ${t2 - t1}ms，产出 ${ds.length} 条`,
-        );
+        console.log(`[voice] 录音 ${(rec.durationMs / 1000).toFixed(1)}s → ASR ${t1 - t0}ms → 解析 ${t2 - t1}ms`);
       }
-      setDrafts(ds);
-      setShowResult(true);
     } catch (e) {
       handleError(e);
     } finally {
@@ -760,7 +790,32 @@ export default function HomeScreen() {
         drafts={drafts}
         onClose={() => setShowResult(false)}
         onRemove={(i) => setDrafts((list) => list.filter((_, idx) => idx !== i))}
+        onEdit={(i) => setEditingDraft(i)}
         onConfirm={commitDrafts}
+      />
+
+      {/* 修改 / 删除已有日程：先确认，再落库 */}
+      <ActionConfirm
+        visible={!!pendingAction}
+        intent={pendingAction?.intent ?? 'delete'}
+        event={pendingAction?.event ?? null}
+        changes={pendingAction?.changes ?? {}}
+        onCancel={() => setPendingAction(null)}
+        onEdit={() => {
+          if (!pendingAction) return;
+          setEditing({ ...pendingAction.event, ...pendingAction.changes });
+          setPendingAction(null);
+        }}
+        onConfirm={() => {
+          if (!pendingAction) return;
+          if (pendingAction.intent === 'delete') {
+            removeEvent(pendingAction.event.id);
+          } else {
+            updateEvent(pendingAction.event.id, pendingAction.changes);
+            setSelected({ ...pendingAction.event, ...pendingAction.changes });
+          }
+          setPendingAction(null);
+        }}
       />
 
       <OverlapSheet
@@ -786,9 +841,34 @@ export default function HomeScreen() {
       />
 
       <EventEdit
-        event={editing}
-        onClose={() => setEditing(null)}
+        event={
+          editingDraft !== null && drafts[editingDraft]
+            ? {
+                id: `draft-${editingDraft}`,
+                title: drafts[editingDraft].title,
+                kind: drafts[editingDraft].kind,
+                date: drafts[editingDraft].date,
+                startTime: drafts[editingDraft].startTime,
+                endTime: drafts[editingDraft].endTime,
+                location: drafts[editingDraft].location,
+                source: drafts[editingDraft].source,
+                sourceText: drafts[editingDraft].sourceText,
+                confidence: drafts[editingDraft].confidence,
+                status: 'pending',
+                createdAt: new Date().toISOString(),
+              }
+            : editing
+        }
+        onClose={() => {
+          setEditing(null);
+          setEditingDraft(null);
+        }}
         onSave={(patch) => {
+          if (editingDraft !== null) {
+            setDrafts((list) => list.map((d, idx) => (idx === editingDraft ? { ...d, ...patch } : d)));
+            setEditingDraft(null);
+            return;
+          }
           if (!editing) return;
           updateEvent(editing.id, patch);
           // 详情页用的是 selected 里的快照，保存后同步过去，关掉编辑立刻能看到新值
