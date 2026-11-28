@@ -182,25 +182,30 @@ export default function AddCard({
    *
    * KeyboardAvoidingView 在这个 Modal 里会「先跳一下再补间」，收起时又会直接弹回底部，
    * 看起来像闪了一下。这里直接拿系统的起止高度和时长做补间，起落都是连续的。
-   * Android 交给系统 adjustResize，不重复顶一次。
+   *
+   * Android 也必须自己顶：RN 的 Modal 是独立 dialog 窗口，Activity 的 adjustResize
+   * 管不到它，所以键盘会直接盖住卡片。用 didShow/didHide（Will 事件只有 iOS 有）。
    */
   useEffect(() => {
-    if (!visible || Platform.OS !== 'ios') return;
-    const show = Keyboard.addListener('keyboardWillShow', (e) => {
+    if (!visible) return;
+    const isIOS = Platform.OS === 'ios';
+    const lift = (h: number, duration: number, to: number) =>
       Animated.timing(kb, {
-        toValue: -(e.endCoordinates.height - insets.bottom + 8),
-        duration: Math.max(180, e.duration || 250),
+        toValue: to,
+        duration,
         easing: Easing.bezier(0.22, 1, 0.36, 1),
         useNativeDriver: true,
       }).start();
+
+    const show = Keyboard.addListener(isIOS ? 'keyboardWillShow' : 'keyboardDidShow', (e) => {
+      // iOS 要减掉底部安全区（卡片本来就在安全区之上）；Android 的键盘高度已含导航区
+      const offset = isIOS
+        ? -(e.endCoordinates.height - insets.bottom + 8)
+        : -(e.endCoordinates.height - 8);
+      lift(e.endCoordinates.height, Math.max(160, e.duration || (isIOS ? 250 : 180)), offset);
     });
-    const hide = Keyboard.addListener('keyboardWillHide', (e) => {
-      Animated.timing(kb, {
-        toValue: 0,
-        duration: Math.max(160, e.duration || 220),
-        easing: Easing.bezier(0.4, 0, 0.2, 1),
-        useNativeDriver: true,
-      }).start();
+    const hide = Keyboard.addListener(isIOS ? 'keyboardWillHide' : 'keyboardDidHide', (e) => {
+      lift(0, Math.max(140, e.duration || (isIOS ? 220 : 160)), 0);
     });
     return () => {
       show.remove();
