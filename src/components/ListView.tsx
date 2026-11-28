@@ -175,25 +175,13 @@ const ListView = memo(function ListView({
   const contentH = useRef(0);
   const lastOffset = useRef(0);
   const pendingPrep = useRef<{ prevH: number; prevY: number } | null>(null);
-  const didFocus = useRef(false);
-
   /**
-   * 定位：等目标那一天的 onLayout 到了再滚。
+   * 不再用 scrollTo 定位。
    *
-   * 用定时器猜时机是不行的 —— 布局慢一点就滚了个空，然后兜底把列表显示出来，
-   * 看上去就是"落在最上方 + 闪一下"。这里改成布局事件驱动，滚完再显示。
+   * Android 上子视图 onLayout 早于 ScrollView 可滚，scrollTo 会被忽略，
+   * 于是列表停在窗口开头（10/29）。改成「窗口直接从 focusDate 开始」：
+   * 首帧它就是第一行，不需要滚，也就没有平台差异。
    */
-  const tryFocus = (date: string, y: number) => {
-    if (didFocus.current) return;
-    // 内容还没铺开时 scrollTo 会被忽略（Android 上尤其明显），等下一次内容尺寸变化再试
-    if (contentH.current > 0 && contentH.current < y + 8) return;
-    const top = Math.max(0, y - topInset);
-    scrollRef.current?.scrollTo?.({ y: top, animated: false });
-    lastTop.current = date;
-    didFocus.current = true;
-    // 滚完再放一帧，确保内容已经在新位置，避免"先显示旧位置"
-    requestAnimationFrame(() => setReady(true));
-  };
 
   // RN 0.88 的 ScrollView ref 类型是函数组件包装，这里只用 scrollTo，收窄成一个最小接口
   const scrollRef = useRef<{ scrollTo?: (o: { y: number; animated?: boolean }) => void } | null>(null);
@@ -230,9 +218,8 @@ const ListView = memo(function ListView({
 
   useEffect(() => {
     const idx = Math.max(0, focusDate ? dates.indexOf(focusDate) : 0);
-    // 上方留 30 天缓冲：进来就是今天在顶部，但往上滑也有内容，不会立刻撞到边界
-    const start = Math.max(0, idx - 30);
-    setWin({ start, end: Math.min(dates.length, idx + 120) });
+    // 直接从 focusDate 开始渲染：它就是第一行，不需要任何程序化滚动
+    setWin({ start: idx, end: Math.min(dates.length, idx + 120) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusDate, dates.length]);
 
@@ -252,7 +239,7 @@ const ListView = memo(function ListView({
     lastOffset.current = y;
     // 接近顶部：往前补 60 天
     // 注意：y 很小时也要判断「是不是刚进来」，否则会在顶部立刻触发一次瞬移
-    if (win.start > 0 && y < 200 && y > 0 && !pendingPrep.current) {
+    if (win.start > 0 && y < 200 && y > 0 && contentH.current > 0 && !pendingPrep.current) {
       pendingPrep.current = { prevH: contentH.current, prevY: y };
       setWin((w) => ({ start: Math.max(0, w.start - 60), end: w.end }));
     }
@@ -288,16 +275,7 @@ const ListView = memo(function ListView({
       onContentSizeChange={(_w, h) => {
         const pending = pendingPrep.current;
         contentH.current = h;
-        // Android 上子视图 onLayout 可能早于 ScrollView 可滚，这里补一次定位
-        if (!didFocus.current && focusDate) {
-          const y = offsets.current[focusDate];
-          if (y !== undefined) tryFocus(focusDate, y);
-        }
-        // 内容已经铺开但仍未定位：再补一次（尺寸变化后会重新尝试）
-        if (!didFocus.current && focusDate && contentH.current > 0) {
-          const y = offsets.current[focusDate];
-          if (y !== undefined) tryFocus(focusDate, y);
-        }
+        if (!ready && h > 0) setReady(true);
         if (!pending) return;
         pendingPrep.current = null;
         // 往前插入会把内容整体下移，按高度差补回滚动位置
@@ -331,9 +309,7 @@ const ListView = memo(function ListView({
             key={date}
             style={styles.day}
             onLayout={(e) => {
-              const y = e.nativeEvent.layout.y;
-              offsets.current[date] = y;
-              if (focusDate === date) tryFocus(date, y);
+              offsets.current[date] = e.nativeEvent.layout.y;
             }}
           >
             {showWeek ? (
