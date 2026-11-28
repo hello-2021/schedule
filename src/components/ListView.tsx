@@ -233,6 +233,20 @@ const ListView = memo(function ListView({
     }).start();
   }, [ready, reveal]);
 
+  /**
+   * 顶部"再往上拉"时补更早的日期。
+   *
+   * 窗口是从今天开始的，所以顶部 y=0 时再往上拖不会产生 scroll 事件（没有 overscroll），
+   * 只能靠 onScrollBeginDrag 捕获这个意图，然后在内容前插入一段并用高度差回填位置。
+   */
+  const handleBeginDrag = () => {
+    if (!ready || pendingPrep.current) return;
+    if (win.start <= 0 || contentH.current <= 0) return;
+    if (lastOffset.current > 1) return;
+    pendingPrep.current = { prevH: contentH.current, prevY: 0 };
+    setWin((w) => ({ start: Math.max(0, w.start - 60), end: w.end }));
+  };
+
   const handleScroll = (y: number) => {
     // 定位动画期间不要把中间状态写回上层，否则切回周视图会落到错误的周
     if (!ready) return;
@@ -272,6 +286,7 @@ const ListView = memo(function ListView({
       showsVerticalScrollIndicator={false}
       scrollEventThrottle={32}
       onScroll={(e) => handleScroll(e.nativeEvent.contentOffset.y)}
+      onScrollBeginDrag={handleBeginDrag}
       onContentSizeChange={(_w, h) => {
         const pending = pendingPrep.current;
         contentH.current = h;
