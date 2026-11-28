@@ -174,7 +174,7 @@ const ListView = memo(function ListView({
   const [win, setWin] = useState({ start: 0, end: 0 });
   const contentH = useRef(0);
   const lastOffset = useRef(0);
-  const pendingPrep = useRef<{ prevH: number; prevY: number } | null>(null);
+  const pendingPrep = useRef<{ prevH: number; prevY: number; until: number } | null>(null);
   /**
    * 不再用 scrollTo 定位。
    *
@@ -243,7 +243,7 @@ const ListView = memo(function ListView({
     if (!ready || pendingPrep.current) return;
     if (win.start <= 0 || contentH.current <= 0) return;
     if (lastOffset.current > 1) return;
-    pendingPrep.current = { prevH: contentH.current, prevY: 0 };
+    pendingPrep.current = { prevH: contentH.current, prevY: 0, until: Date.now() + 500 };
     setWin((w) => ({ start: Math.max(0, w.start - 60), end: w.end }));
   };
 
@@ -254,7 +254,7 @@ const ListView = memo(function ListView({
     // 接近顶部：往前补 60 天
     // 注意：y 很小时也要判断「是不是刚进来」，否则会在顶部立刻触发一次瞬移
     if (win.start > 0 && y < 200 && y > 0 && contentH.current > 0 && !pendingPrep.current) {
-      pendingPrep.current = { prevH: contentH.current, prevY: y };
+      pendingPrep.current = { prevH: contentH.current, prevY: y, until: Date.now() + 500 };
       setWin((w) => ({ start: Math.max(0, w.start - 60), end: w.end }));
     }
     // 接近底部：往后补 60 天
@@ -292,12 +292,12 @@ const ListView = memo(function ListView({
         contentH.current = h;
         if (!ready && h > 0) setReady(true);
         if (!pending) return;
-        pendingPrep.current = null;
-        // 往前插入会把内容整体下移，按高度差补回滚动位置
+        // 布局会分几次回调，500ms 内每次都按最新高度重算并回填，避免用中间高度算错
         const delta = h - pending.prevH;
         if (delta > 0) {
           scrollRef.current?.scrollTo?.({ y: pending.prevY + delta, animated: false });
         }
+        if (Date.now() > pending.until) pendingPrep.current = null;
       }}
     >
       {dates.slice(win.start, win.end).map((date) => {
