@@ -185,10 +185,12 @@ const ListView = memo(function ListView({
    */
   const tryFocus = (date: string, y: number) => {
     if (didFocus.current) return;
-    didFocus.current = true;
+    // 内容还没铺开时 scrollTo 会被忽略（Android 上尤其明显），等下一次内容尺寸变化再试
+    if (contentH.current > 0 && contentH.current < y + 8) return;
     const top = Math.max(0, y - topInset);
     scrollRef.current?.scrollTo?.({ y: top, animated: false });
     lastTop.current = date;
+    didFocus.current = true;
     // 滚完再放一帧，确保内容已经在新位置，避免"先显示旧位置"
     requestAnimationFrame(() => setReady(true));
   };
@@ -288,6 +290,11 @@ const ListView = memo(function ListView({
         contentH.current = h;
         // Android 上子视图 onLayout 可能早于 ScrollView 可滚，这里补一次定位
         if (!didFocus.current && focusDate) {
+          const y = offsets.current[focusDate];
+          if (y !== undefined) tryFocus(focusDate, y);
+        }
+        // 内容已经铺开但仍未定位：再补一次（尺寸变化后会重新尝试）
+        if (!didFocus.current && focusDate && contentH.current > 0) {
           const y = offsets.current[focusDate];
           if (y !== undefined) tryFocus(focusDate, y);
         }

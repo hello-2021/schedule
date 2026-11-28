@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>语音搜索流程</title>
+<style>
+  :root{--ink:#16161d;--ink2:#6b6b7b;--line:#e8e8f0;--primary:#4f46e5;--danger:#dc2626;--ok:#059669;--paper:#f7f7fc}
+  *{box-sizing:border-box}
+  body{margin:0;padding:20px;background:#ececf3;font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;color:var(--ink)}
+  h1{font-size:15px;margin:0 0 4px}
+  .sub{font-size:10.5px;color:var(--ink2);margin:0 0 16px}
+  .cols{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+  .col{width:330px;background:#fff;border-radius:14px;padding:12px;box-shadow:0 4px 16px rgba(20,20,40,.06)}
+  .cap{font-size:12px;font-weight:700;margin-bottom:2px}
+  .cap span{font-weight:400;color:var(--ink2);font-size:10px}
+  .cost{font-size:9px;color:var(--ok);margin-bottom:8px}
+  .node{border:1px solid var(--line);border-radius:9px;padding:7px 9px;font-size:10.5px;line-height:1.5;background:#fff}
+  .node b{font-weight:650}
+  .node.local{background:var(--paper);border-style:solid}
+  .node.ai{border-color:#c7c3fb;background:#f4f3ff}
+  .node.bad{border-color:#f3c2c2;background:#fdf2f2}
+  .node.good{border-color:#bfe6d5;background:#f1faf6}
+  .arrow{text-align:center;font-size:11px;color:#b9b9c6;line-height:1.1;margin:2px 0}
+  .decision{border:1.5px dashed #c9c9d6;border-radius:9px;padding:7px 9px;font-size:10.5px;background:#fff;position:relative}
+  .decision:before{content:"◇";position:absolute;left:-2px;top:4px;color:#b9b9c6;font-size:9px}
+  .branch{display:flex;gap:8px}
+  .branch>div{flex:1}
+  .tag{display:inline-block;font-size:8.5px;padding:1px 5px;border-radius:5px;background:#eef0ff;color:var(--primary);margin-left:4px}
+  .tag.warn{background:#fdf2f2;color:var(--danger)}
+  .note{font-size:9.5px;color:var(--ink2);line-height:1.6;margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+  h2{font-size:12.5px;margin:22px 0 6px}
+  table{border-collapse:collapse;width:100%;font-size:10px;background:#fff;border-radius:10px;overflow:hidden}
+  th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+  th{background:var(--paper);font-weight:650}
+  code{background:#f4f4f9;padding:0 3px;border-radius:3px;font-size:9.5px}
+</style></head><body>
+<h1>语音搜索 · 三种流程与开销</h1>
+<p class="sub">左边是现在线上的做法；中间是「只让模型翻译查询」；右边是「混合：必要时把候选列表给模型」。单位按 DeepSeek 粗估：输入约 1 元/百万 token 量级。</p>
+
+<div class="cols">
+
+  <section class="col">
+    <div class="cap">① 现状 <span>／模型只翻译查询</span></div>
+    <div class="cost">每次约 300–400 token（≈ 0.0004 元）</div>
+    <div class="node local"><b>按住麦克风</b><br>expo-audio 录音 → 松开停止</div>
+    <div class="arrow">▼</div>
+    <div class="node ai"><b>ASR</b>（服务商接口）<br>「今晚我。有什么事要干？」</div>
+    <div class="arrow">▼</div>
+    <div class="node ai"><b>模型 #1：查询翻译</b><br>输出 <code>{keywords, from, to, kinds}</code></div>
+    <div class="arrow">▼</div>
+    <div class="decision"><b>本地过滤</b>：日期范围 ∧ 类型 ∧ 关键词子串</div>
+    <div class="arrow">▼</div>
+    <div class="branch">
+      <div><div class="node bad">命中 0 条<span class="tag warn">问题</span><br>关键词被整句污染时必然为空</div></div>
+      <div><div class="node good">命中 N 条<br>按日期分组渲染</div></div>
+    </div>
+    <div class="note">现在的兜底：有 from/to 且零命中 → 返回该范围全部日程。<br>
+      <b>「今晚截止的有什么事」</b>：只要模型把 <code>kinds=["deadline"]</code> 填对，就会得到今晚的截止；<br>
+      若模型没填 kinds，兜底会把今晚所有日程都给出来（含课堂、复习），不够准。</div>
+  </section>
+
+  <section class="col">
+    <div class="cap">② 纯结构化 <span>／A 方案</span></div>
+    <div class="cost">token 同①，但准确率取决于字段覆盖</div>
+    <div class="node ai"><b>模型 #1</b> 输出更完整的查询：<br><code>{mode: find|browse, keywords, from, to, kinds, excludeKinds}</code></div>
+    <div class="arrow">▼</div>
+    <div class="decision"><b>mode = browse？</b></div>
+    <div class="branch">
+      <div><div class="node">是 → 只按 from/to/kinds 筛，不做关键词</div></div>
+      <div><div class="node">否 → 关键词 + 范围 + 类型</div></div>
+    </div>
+    <div class="arrow">▼</div>
+    <div class="node local">本地过滤（确定性、可复现）</div>
+    <div class="note">优点：便宜、可预测、离线也能跑（打字搜索）。<br>
+      缺点：<b>语义靠字段喂</b>——「今晚比较急的」「和考试有关的」这类模糊说法模型未必能映射成字段，仍是 0 或过宽。</div>
+  </section>
+
+  <section class="col">
+    <div class="cap">③ 混合 <span>／推荐</span></div>
+    <div class="cost">平常 400 token；触发兜底时 +600–900 token</div>
+    <div class="node ai"><b>模型 #1</b> 翻译查询（同②）</div>
+    <div class="arrow">▼</div>
+    <div class="node local">本地过滤</div>
+    <div class="arrow">▼</div>
+    <div class="decision"><b>结果为空 或 用户问的是「有什么/总结」？</b></div>
+    <div class="branch">
+      <div><div class="node good">否<br>直接渲染结果</div></div>
+      <div><div class="node ai">是 → 把候选压缩成一行一条：<br><code>id|date|start|kind|title</code><br>最多 40 条（≈600 token）→ <b>模型 #2</b> 挑 id</div></div>
+    </div>
+    <div class="arrow">▼</div>
+    <div class="node">用模型返回的 id 列表渲染（仍是本地数据，不会编造）</div>
+    <div class="note">关键点：<b>只给"窗口内的候选"，不是全库</b>。今晚 → 大概 5–15 条，几百 token；<br>
+      模型只回 id，不生成内容，所以不会出现"编一条不存在的日程"。</div>
+  </section>
+</div>
+
+<h2>三种问法的实际走向</h2>
+<table>
+  <tr><th>用户说</th><th>① 现状</th><th>② 结构化</th><th>③ 混合</th></tr>
+  <tr><td>今晚截止的有什么事</td><td>看模型是否填 kinds=deadline；否则给今晚全部</td><td>同左（更明确）</td><td>若结果为空 → 候选列表给模型挑，准</td></tr>
+  <tr><td>下周的物理实验</td><td>关键词 物理/实验 + 范围 → 准</td><td>准</td><td>准（不触发兜底）</td></tr>
+  <tr><td>今晚我有什么事</td><td>关键词清洗后为空 + 范围 → 今晚全部</td><td>mode=browse → 今晚全部</td><td>同左，且可要模型给一句总结</td></tr>
+  <tr><td>和考试有关的</td><td>关键词「考试」可能被当普通词，命中标题含"考试"的</td><td>kinds=["exam"] → 准</td><td>准</td></tr>
+</table>
+
+<h2>我的建议</h2>
+<div class="node good" style="margin-top:6px">
+  先做 <b>②</b>（加 <code>mode</code> 与更明确的 kinds 映射），把「截止/考试/课」这三类固定映射写进提示词；<br>
+  再把 <b>③</b> 作为兜底：只有「结果为空」或「用户问的是总结/有什么」时才把候选列表发给模型。这样 90% 的搜索仍然是 300 token，只有模糊问法才多花几百 token。
+</div>
+</body></html>
