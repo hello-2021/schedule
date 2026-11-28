@@ -1,4 +1,7 @@
 import dayjs from 'dayjs';
+import isoWeek from 'dayjs/plugin/isoWeek';
+
+dayjs.extend(isoWeek);
 
 /** 网格覆盖整天：0:00 到 24:00，共 24 行 */
 export const START_HOUR = 0;
@@ -27,12 +30,13 @@ export function weekNumber(semesterStart: string, date: string): number | null {
 }
 
 /**
- * 没设开学日期时的兜底：按"当年第几周"算。
- * 不追求 ISO 标准的跨年精确，只要求每周数字会变，让用户知道翻到哪了。
+ * 没设开学日期时的兜底：用 ISO 周号（周一为一周开始）。
+ *
+ * 之前是「距 1 月 1 日几天 ÷ 7」，跨年那周会算错、且相邻两周可能得出同一个数
+ * （国庆那段就是两个不同周都显示「第 44 周」）。ISO 周号是标准定义，不会再撞号。
  */
 export function weekOfYear(d: dayjs.Dayjs): number {
-  const start = d.startOf('year');
-  return Math.floor(d.startOf('day').diff(start, 'day') / 7) + 1;
+  return d.isoWeek();
 }
 
 /** 表头要显示的那一小段：只有月日会变，星期不变 */

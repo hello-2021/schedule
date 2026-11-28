@@ -286,6 +286,11 @@ const ListView = memo(function ListView({
       onContentSizeChange={(_w, h) => {
         const pending = pendingPrep.current;
         contentH.current = h;
+        // Android 上子视图 onLayout 可能早于 ScrollView 可滚，这里补一次定位
+        if (!didFocus.current && focusDate) {
+          const y = offsets.current[focusDate];
+          if (y !== undefined) tryFocus(focusDate, y);
+        }
         if (!pending) return;
         pendingPrep.current = null;
         // 往前插入会把内容整体下移，按高度差补回滚动位置
