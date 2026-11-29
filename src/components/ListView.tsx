@@ -336,15 +336,33 @@ const ListView = memo(function ListView({
    * 窗口从 focusDate 开始，顶部 y=0 再上拖不产生 scroll 事件（没有 overscroll），
    * 只能靠 onScrollBeginDrag 捕获意图：插入 60 天后按锚点日期回到原位。
    */
-  const handleBeginDrag = () => {
-    if (!ready || pendingPrep.current) return;
+  /** 拖拽中：不补窗、不对齐，避免和手势互殴 */
+  const dragging = useRef(false);
+
+  /**
+   * 往前补更早的日期，并把锚点放回原位。
+   *
+   * 只能在手指离开后调用：拖拽/惯性期间任何 scrollTo 都会被手势覆盖。
+   */
+  const prepend = (days = 60) => {
+    if (pendingPrep.current) return;
     if (win.start <= 0 || contentH.current <= 0) return;
-    if (lastOffset.current > 1) return;
     const anchor = computeTop(lastOffset.current) ?? dates[win.start];
     const rel = lastOffset.current - (offsets.current[anchor] ?? 0);
     pendingPrep.current = { anchor, rel, until: Date.now() + 600 };
-    setWin((w) => ({ start: Math.max(0, w.start - 60), end: w.end }));
+    setWin((w) => ({ start: Math.max(0, w.start - days), end: w.end }));
     scheduleAlign();
+  };
+
+  /** 手指离开后：贴着顶部才补更早的日期 */
+  const settleAndMaybePrepend = (y: number) => {
+    dragging.current = false;
+    reportTop(y);
+    if (y < 120) prepend(60);
+  };
+
+  const handleBeginDrag = () => {
+    dragging.current = true;
   };
 
   const handleScroll = (y: number, viewH: number) => {
@@ -352,14 +370,6 @@ const ListView = memo(function ListView({
     lastOffset.current = y;
     if (viewH > 0) viewportH.current = viewH;
 
-    // 接近顶部：往前补 60 天
-    if (win.start > 0 && y < 200 && y > 0 && contentH.current > 0 && !pendingPrep.current) {
-      const anchor = computeTop(y) ?? dates[win.start];
-      const rel = y - (offsets.current[anchor] ?? 0);
-      pendingPrep.current = { anchor, rel, until: Date.now() + 600 };
-      setWin((w) => ({ start: Math.max(0, w.start - 60), end: w.end }));
-      scheduleAlign();
-    }
     // 接近底部：往后补 60 天
     if (win.end < dates.length && y > (offsets.current[dates[win.end - 1]] ?? 0) - 1200) {
       setWin((w) => ({ ...w, end: Math.min(dates.length, w.end + 60) }));
@@ -382,8 +392,8 @@ const ListView = memo(function ListView({
         handleScroll(e.nativeEvent.contentOffset.y, e.nativeEvent.layoutMeasurement.height)
       }
       onScrollBeginDrag={handleBeginDrag}
-      onScrollEndDrag={(e) => reportTop(e.nativeEvent.contentOffset.y)}
-      onMomentumScrollEnd={(e) => reportTop(e.nativeEvent.contentOffset.y)}
+      onScrollEndDrag={(e) => settleAndMaybePrepend(e.nativeEvent.contentOffset.y)}
+      onMomentumScrollEnd={(e) => settleAndMaybePrepend(e.nativeEvent.contentOffset.y)}
       onContentSizeChange={(_w, h) => {
         const pending = pendingPrep.current;
         contentH.current = h;
