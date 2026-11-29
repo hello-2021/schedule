@@ -175,7 +175,7 @@ const ListView = memo(function ListView({
    * 补窗补偿的锚点：视口顶部那一天 + 它在视口内的相对位置。
    * 用日期做锚点而不是内容总高度——高度分批回报，间接推算会漂。
    */
-  const pendingPrep = useRef<{ anchor: string | null; rel: number; until: number } | null>(null);
+  const pendingPrep = useRef<{ anchor: string | null; rel: number; fromY: number; until: number } | null>(null);
 
   // RN 0.88 的 ScrollView ref 类型是函数组件包装，这里只用 scrollTo，收窄成一个最小接口
   const scrollRef = useRef<{ scrollTo?: (o: { y: number; animated?: boolean }) => void } | null>(null);
@@ -193,6 +193,8 @@ const ListView = memo(function ListView({
     if (!p) return false;
     const o = p.anchor === null ? undefined : offsets.current[p.anchor];
     if (o === undefined) return false;
+    // 与插入前一致：子视图还没重新布局，这时对齐等于没动，等下一次重试
+    if (o === p.fromY) return false;
     scrollRef.current?.scrollTo?.({ y: Math.max(0, o + p.rel), animated: false });
     return true;
   };
@@ -348,8 +350,9 @@ const ListView = memo(function ListView({
     if (pendingPrep.current) return;
     if (win.start <= 0 || contentH.current <= 0) return;
     const anchor = computeTop(lastOffset.current) ?? dates[win.start];
-    const rel = lastOffset.current - (offsets.current[anchor] ?? 0);
-    pendingPrep.current = { anchor, rel, until: Date.now() + 600 };
+    const fromY = offsets.current[anchor] ?? 0;
+    const rel = lastOffset.current - fromY;
+    pendingPrep.current = { anchor, rel, fromY, until: Date.now() + 600 };
     setWin((w) => ({ start: Math.max(0, w.start - days), end: w.end }));
     scheduleAlign();
   };
