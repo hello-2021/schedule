@@ -165,47 +165,26 @@ const ListView = memo(function ListView({
   /** 定位完成前不显示列表，避免"先看到顶部再跳到今天" */
   const [ready, setReady] = useState(false);
   /**
-   * 渲染窗口：全年只挂载 focusDate 起的一段，两端按需自动扩窗。
-   * 往前补时用锚点日期回填滚动位置，用户看不到跳变，也不需要按钮。
+   * 列表一次性渲染全年，**不做渲染窗口**。
+   *
+   * 之前为了避免整年挂载，做了"只渲染附近 120 天 + 到顶补窗"。
+   * 但补窗会改变内容高度，必须回填滚动位置；而回填与手势/布局回调天然冲突，
+   * 表现为"轻轻一划就飞到几个月前"。现在完全回退：全部渲染，不存在补窗，也就不可能飞。
    */
-  const [win, setWin] = useState({ start: 0, end: 0 });
-  const contentH = useRef(0);
   const lastOffset = useRef(0);
-  /**
-   * 补窗补偿的锚点：视口顶部那一天 + 它在视口内的相对位置。
-   * 用日期做锚点而不是内容总高度——高度分批回报，间接推算会漂。
-   */
-  const pendingPrep = useRef<{ anchor: string | null; rel: number; fromY: number; until: number } | null>(null);
 
   // RN 0.88 的 ScrollView ref 类型是函数组件包装，这里只用 scrollTo，收窄成一个最小接口
   const scrollRef = useRef<{ scrollTo?: (o: { y: number; animated?: boolean }) => void } | null>(null);
-  /** 补窗后多次重试对齐用的计时器，卸载时清掉 */
-  const alignTimers = useRef<Array<ReturnType<typeof setTimeout>>>([]);
-
-  /**
-   * 把锚点那一天放回原来的位置。
-   *
-   * 补窗后 onContentSizeChange 可能先于子视图 onLayout 到，那一刻 offsets 还是旧值，
-   * 直接对齐会滚到插入段的开头（实测跳到 60 天前）。所以只在 offset 已更新时执行。
-   */
-  const alignPending = () => {
-    const p = pendingPrep.current;
-    if (!p) return false;
-    const o = p.anchor === null ? undefined : offsets.current[p.anchor];
-    if (o === undefined) return false;
-    // 与插入前一致：子视图还没重新布局，这时对齐等于没动，等下一次重试
-    if (o === p.fromY) return false;
-    scrollRef.current?.scrollTo?.({ y: Math.max(0, o + p.rel), animated: false });
-    return true;
-  };
-
-  const scheduleAlign = () => {
-    alignTimers.current.forEach(clearTimeout);
-    alignTimers.current = [0, 60, 140, 300, 480].map((delay) =>
-      setTimeout(() => {
-        if (alignPending()) pendingPrep.current = null;
-      }, delay),
-    );
+  /** 首次定位到 focusDate：等这一天的 offset 量到再滚，只滚一次 */
+  const didFocus = useRef(false);
+  const tryFocus = () => {
+    if (didFocus.current || !focusDate) return;
+    const y = offsets.current[focusDate];
+    if (y === undefined) return;
+    const top = Math.max(0, y - topInset);
+    scrollRef.current?.scrollTo?.({ y: top, animated: false });
+    lastOffset.current = top;
+    didFocus.current = true;
   };
   /** 就绪后自己淡入；父层不再叠一层淡入，避免双重动画 */
   const reveal = useRef(new Animated.Value(0)).current;
@@ -244,10 +223,8 @@ const ListView = memo(function ListView({
   }, [focusDate]);
 
   useEffect(() => {
-    const idx = Math.max(0, focusDate ? dates.indexOf(focusDate) : 0);
-    // 直接从 focusDate 开始渲染：它就是第一行，不需要任何程序化滚动
-    setWin({ start: idx, end: Math.min(dates.length, idx + 120) });
-    // 窗口一起来就上报所在周：否则切回周视图会沿用上一次的旧值，落到错误的周
+    didFocus.current = false;
+    tryFocus();
     if (focusDate) {
       lastTop.current = mondayKey(focusDate);
       onTopDateChange?.(lastTop.current);
@@ -267,12 +244,10 @@ const ListView = memo(function ListView({
 
   /**
    * 视口顶部是哪一天。
-   *
-   * 只扫当前渲染窗口：窗口外的 offset 是上一轮的残留值。
    */
   const computeTop = (y: number): string | null => {
     let top: string | null = null;
-    for (let i = win.start; i < win.end; i++) {
+    for (let i = 0; i < dates.length; i++) {
       const d = dates[i];
       const o = offsets.current[d];
       if (o === undefined) continue;
@@ -294,7 +269,7 @@ const ListView = memo(function ListView({
     const bottom = y + viewH;
     const acc = new Map<string, number>();
 
-    for (let i = win.start; i < win.end; i++) {
+    for (let i = 0; i < dates.length; i++) {
       const d = dates[i];
       const top = offsets.current[d];
       if (top === undefined) continue;
@@ -333,51 +308,20 @@ const ListView = memo(function ListView({
   };
 
   /**
-   * 顶部"再往上拉"时补更早的日期。
-   *
-   * 窗口从 focusDate 开始，顶部 y=0 再上拖不产生 scroll 事件（没有 overscroll），
-   * 只能靠 onScrollBeginDrag 捕获意图：插入 60 天后按锚点日期回到原位。
+   * 滚动只做两件事：记录偏移、上报视口里占优的那一周。
+   * 不再有任何"到顶补内容"的逻辑——内容已经全在。
    */
-  /** 拖拽中：不补窗、不对齐，避免和手势互殴 */
-  const dragging = useRef(false);
-
-  /**
-   * 往前补更早的日期，并把锚点放回原位。
-   *
-   * 只能在手指离开后调用：拖拽/惯性期间任何 scrollTo 都会被手势覆盖。
-   */
-  const prepend = (days = 60) => {
-    if (pendingPrep.current) return;
-    if (win.start <= 0 || contentH.current <= 0) return;
-    const anchor = computeTop(lastOffset.current) ?? dates[win.start];
-    const fromY = offsets.current[anchor] ?? 0;
-    const rel = lastOffset.current - fromY;
-    pendingPrep.current = { anchor, rel, fromY, until: Date.now() + 600 };
-    setWin((w) => ({ start: Math.max(0, w.start - days), end: w.end }));
-    scheduleAlign();
-  };
-
-  /** 手指离开后：贴着顶部才补更早的日期 */
-  const settleAndMaybePrepend = (y: number) => {
-    dragging.current = false;
-    reportTop(y);
-    if (y < 120) prepend(60);
-  };
-
-  const handleBeginDrag = () => {
-    dragging.current = true;
-  };
-
   const handleScroll = (y: number, viewH: number) => {
     if (!ready) return;
     lastOffset.current = y;
     if (viewH > 0) viewportH.current = viewH;
-
-    // 接近底部：往后补 60 天
-    if (win.end < dates.length && y > (offsets.current[dates[win.end - 1]] ?? 0) - 1200) {
-      setWin((w) => ({ ...w, end: Math.min(dates.length, w.end + 60) }));
-    }
     reportTop(y);
+  };
+
+  const handleContentSize = (h: number) => {
+    if (!ready && h > 0) setReady(true);
+    tryFocus();
+    reportTop(lastOffset.current);
   };
 
   return (
@@ -394,27 +338,12 @@ const ListView = memo(function ListView({
       onScroll={(e) =>
         handleScroll(e.nativeEvent.contentOffset.y, e.nativeEvent.layoutMeasurement.height)
       }
-      onScrollBeginDrag={handleBeginDrag}
-      onScrollEndDrag={(e) => settleAndMaybePrepend(e.nativeEvent.contentOffset.y)}
-      onMomentumScrollEnd={(e) => settleAndMaybePrepend(e.nativeEvent.contentOffset.y)}
-      onContentSizeChange={(_w, h) => {
-        const pending = pendingPrep.current;
-        contentH.current = h;
-        if (!ready && h > 0) setReady(true);
-        reportTop(lastOffset.current);
-        if (!pending) return;
-        // 布局分几次回调，锚点这一天的 offset 也可能晚到，所以窗口期内反复对齐
-        const o = pending.anchor === null ? undefined : offsets.current[pending.anchor];
-        if (o !== undefined) {
-          scrollRef.current?.scrollTo?.({ y: Math.max(0, o + pending.rel), animated: false });
-        }
-        if (Date.now() > pending.until) pendingPrep.current = null;
-      }}
+      onContentSizeChange={(_w, h) => handleContentSize(h)}
     >
-      {dates.slice(win.start, win.end).map((date) => {
+      {dates.map((date) => {
         const raw = events[date] ?? [];
-        // 每周的第一天（周一）或当前渲染窗口的第一天，插一个大标题
-        const showWeek = dayjs(date).day() === 1 || date === dates[win.start];
+        // 每周的第一天（周一）插一个大标题
+        const showWeek = dayjs(date).day() === 1 || date === dates[0];
         const weekMon = dayjs(date).subtract((dayjs(date).day() + 6) % 7, 'day');
         const weekLabel = `第 ${weekNumber(semesterStart, date) ?? weekOfYear(dayjs(date))} 周`;
         const weekRange = `${weekMon.format('MM/DD')} – ${weekMon.add(6, 'day').format('MM/DD')}`;
@@ -438,6 +367,7 @@ const ListView = memo(function ListView({
               const { y, height } = e.nativeEvent.layout;
               offsets.current[date] = y;
               heights.current[date] = height;
+              if (date === focusDate) tryFocus();
             }}
           >
             {showWeek ? (
